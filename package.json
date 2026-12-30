@@ -4,51 +4,54 @@
   "description": "Headlamp plugin for Rook-Ceph cluster visibility and CSI driver monitoring",
   "repository": {
     "type": "git",
-    "url": "https://github.com/privilegedescalation/headlamp-rook-plugin.git"
+    "url": "https://github.com/farhoodlabs/headlamp-rook-plugin.git"
   },
   "bugs": {
-    "url": "https://github.com/privilegedescalation/headlamp-rook-plugin/issues"
+    "url": "https://github.com/farhoodlabs/headlamp-rook-plugin/issues"
   },
-  "homepage": "https://github.com/privilegedescalation/headlamp-rook-plugin#readme",
-  "author": "privilegedescalation",
+  "homepage": "https://github.com/farhoodlabs/headlamp-rook-plugin#readme",
+  "author": "farhoodlabs",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.13 <26"
+  },
   "scripts": {
     "start": "headlamp-plugin start",
     "build": "headlamp-plugin build",
     "package": "headlamp-plugin package",
     "tsc": "tsc --noEmit",
-    "lint": "eslint --ext .ts,.tsx src/",
+    "lint": "eslint --ext .ts,.tsx --max-warnings 0 src/",
     "lint:fix": "eslint --ext .ts,.tsx --fix src/",
     "format": "prettier --write src/",
     "format:check": "prettier --check src/",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "audit:ci": "audit-ci --config ./audit-ci.jsonc"
   },
   "devDependencies": {
     "@headlamp-k8s/eslint-config": "^0.6.0",
-    "@kinvolk/headlamp-plugin": "^0.13.0",
+    "@kinvolk/headlamp-plugin": "^0.14.0",
     "@mui/material": "^5.15.14",
+    "@tanstack/react-query": "5.100.9",
     "@testing-library/jest-dom": "^6.4.8",
     "@testing-library/react": "^16.0.0",
     "@testing-library/user-event": "^14.5.2",
     "@types/react": "^18.0.0",
     "@types/react-dom": "^18.0.0",
+    "@vitest/coverage-v8": "^3.2.7",
+    "audit-ci": "8.1.1",
     "eslint": "^8.57.0",
-    "jsdom": "^24.0.0",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^29.1.1",
     "notistack": "^3.0.0",
     "prettier": "^2.8.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-redux": "^9.2.0",
     "react-router-dom": "^5.3.0",
     "typescript": "~5.6.2",
-    "vitest": "^3.2.4"
-  },
-  "overrides": {
-    "tar": "^7.5.11",
-    "undici": "^7.24.3",
-    "vite": ">=6.4.2",
-    "lodash": ">=4.18.0",
-    "elliptic": ">=6.6.1"
+    "vitest": "^3.2.7"
   },
   "packageManager": "pnpm@10.32.1",
   "pnpm": {
@@ -56,6 +59,36 @@
       "@swc/core",
       "esbuild",
       "msw"
-    ]
+    ],
+    "overrides": {
+      "@kinvolk/headlamp-plugin>@storybook/addon-docs": "-",
+      "@kinvolk/headlamp-plugin>@storybook/addon-links": "-",
+      "@kinvolk/headlamp-plugin>@storybook/addon-webpack5-compiler-swc": "-",
+      "@kinvolk/headlamp-plugin>@storybook/react-vite": "-",
+      "@kinvolk/headlamp-plugin>@storybook/react-webpack5": "-",
+      "@kinvolk/headlamp-plugin>i18next-parser": "-",
+      "@kinvolk/headlamp-plugin>msw-storybook-addon": "-",
+      "@kinvolk/headlamp-plugin>storybook": "-",
+      "brace-expansion@1": "^1.1.20",
+      "brace-expansion@2": "^2.1.6",
+      "brace-expansion@5": "^5.0.11",
+      "browserslist": "^4.28.7",
+      "cross-spawn@6": "^6.0.8",
+      "cross-spawn@7": "^7.1.1",
+      "fast-uri": "^3.1.9",
+      "form-data@4": "^4.0.6",
+      "js-yaml@4": "^4.3.2",
+      "jsdom": "^29.1.1",
+      "nanoid@3": "^3.3.18",
+      "postcss@8": "^8.5.18",
+      "source-map-js": "^1.2.2",
+      "tar": "^8.2.1",
+      "tinypool": "^2.1.2",
+      "tmp": "^0.2.6",
+      "undici@7": "^7.30.1",
+      "vite@6": "^6.4.6",
+      "vite@7": "^7.3.8",
+      "ws@8": "^8.23.0"
+    }
   }
 }
