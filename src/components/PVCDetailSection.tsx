@@ -1,61 +1,62 @@
-/**
- * PVCDetailSection — injected into Headlamp's PVC detail view.
- *
- * Shown only when the bound PV uses a Rook-Ceph CSI driver.
- * Uses registerDetailsViewSection in index.tsx.
- */
-
-import { NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import {
+  NameValueTable,
+  SectionBox,
+  StatusLabel,
+} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
-import { findBoundPv, formatStorageType } from '../api/k8s';
-import { useRookCephContext } from '../api/RookCephDataContext';
+import {
+  claimProvisioner,
+  formatStorageType,
+  isRookCephPersistentVolume,
+  isRookCephProvisioner,
+  PersistentVolumeClaim,
+  storageTypeOf,
+  unwrapKubeObject,
+} from '../api/k8s';
+import { StorageClassLink } from './common/links';
+import VolumeDetails from './VolumeDetails';
 
-interface PVCDetailSectionProps {
-  resource: {
-    metadata?: { name?: string; namespace?: string };
-    spec?: { volumeName?: string; storageClassName?: string };
-  };
+const TITLE = 'Rook-Ceph Storage Details';
+
+function BoundClaimSection({ volumeName }: { volumeName: string }) {
+  const [volume] = K8s.ResourceClasses.PersistentVolume.useGet(volumeName);
+  const pv = unwrapKubeObject(volume);
+  if (!isRookCephPersistentVolume(pv)) return null;
+  return (
+    <SectionBox title={TITLE}>
+      <VolumeDetails spec={pv.spec} />
+    </SectionBox>
+  );
 }
 
-export default function PVCDetailSection({ resource }: PVCDetailSectionProps) {
-  const { persistentVolumes, persistentVolumeClaims, loading } = useRookCephContext();
+/**
+ * Added to Headlamp's PersistentVolumeClaim page when the claim is backed by Rook-Ceph.
+ * Reads nothing but the bound volume, and not even that for claims of other provisioners.
+ */
+export default function PVCDetailSection({ resource }: { resource: unknown }) {
+  const claim = unwrapKubeObject(resource) as PersistentVolumeClaim;
+  const provisioner = claimProvisioner(claim);
 
-  if (loading) return null;
-
-  const pvcName = resource.metadata?.name;
-  const pvcNamespace = resource.metadata?.namespace;
-  const matchedPvc = persistentVolumeClaims.find(
-    pvc => pvc.metadata.name === pvcName && pvc.metadata.namespace === pvcNamespace
-  );
-
-  if (!matchedPvc) return null;
-
-  const boundPv = findBoundPv(matchedPvc, persistentVolumes);
-  if (!boundPv) return null;
-
-  const attrs = boundPv.spec.csi?.volumeAttributes ?? {};
-
-  // Determine storage type from driver name
-  const driver = boundPv.spec.csi?.driver ?? '';
-  const type = driver.includes('.rbd.')
-    ? 'rbd'
-    : driver.includes('.cephfs.')
-    ? 'cephfs'
-    : 'unknown';
+  // Statically provisioned claims record no provisioner, so only the volume can tell.
+  if (provisioner && !isRookCephProvisioner(provisioner)) return null;
+  if (claim.spec?.volumeName) return <BoundClaimSection volumeName={claim.spec.volumeName} />;
+  if (!provisioner) return null;
 
   return (
-    <SectionBox title="Rook-Ceph Storage Details">
+    <SectionBox title={TITLE}>
       <NameValueTable
         rows={[
-          { name: 'Driver', value: driver || '—' },
-          { name: 'Type', value: formatStorageType(type) },
-          { name: 'Pool', value: attrs['pool'] ?? '—' },
-          { name: 'Storage Class', value: boundPv.spec.storageClassName ?? '—' },
-          { name: 'Volume Handle', value: boundPv.spec.csi?.volumeHandle ?? '—' },
-          { name: 'PV Name', value: boundPv.metadata.name },
-          ...Object.entries(attrs)
-            .filter(([k]) => k !== 'pool')
-            .map(([k, v]) => ({ name: k, value: v ?? '—' })),
+          {
+            name: 'Volume',
+            value: <StatusLabel status="warning">Waiting for the CSI provisioner</StatusLabel>,
+          },
+          { name: 'Type', value: formatStorageType(storageTypeOf(provisioner)) },
+          { name: 'Provisioner', value: provisioner },
+          {
+            name: 'Storage Class',
+            value: <StorageClassLink name={claim.spec?.storageClassName} />,
+          },
         ]}
       />
     </SectionBox>

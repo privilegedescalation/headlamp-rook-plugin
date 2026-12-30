@@ -1,59 +1,116 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  ApiObjects,
+  blockClass,
+  CEPH_API,
+  cluster,
+  deployment,
+  otherClass,
+  pod,
+} from '../test/fixtures';
+import { ApiFailures, fakeApi, renderPage } from '../test/harness';
+import { RookCephContextValue, rookNamespaces, useRookCephContext } from './RookCephDataContext';
 
-// Mock headlamp plugin APIs before importing the module under test
-vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
-  ApiProxy: {
-    request: vi.fn().mockResolvedValue({ items: [] }),
-  },
-  K8s: {
-    ResourceClasses: {
-      StorageClass: {
-        useList: vi.fn(() => [[], null]),
-      },
-      PersistentVolume: {
-        useList: vi.fn(() => [[], null]),
-      },
-      PersistentVolumeClaim: {
-        useList: vi.fn(() => [[], null]),
-      },
-    },
-  },
-}));
+/** Loads the provider and returns the value it settles on. */
+async function load(objects: ApiObjects, failures?: ApiFailures) {
+  const api = fakeApi(objects, failures);
+  let value: RookCephContextValue | undefined;
+  function Probe() {
+    value = useRookCephContext();
+    return <p>{value.loading ? 'loading' : 'loaded'}</p>;
+  }
+  const { unmount } = renderPage(<Probe />);
+  await screen.findByText('loaded');
+  return { api, value: value!, unmount };
+}
 
-import { RookCephDataProvider, useRookCephContext } from './RookCephDataContext';
-
-describe('useRookCephContext', () => {
-  it('throws when used outside RookCephDataProvider', () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    expect(() => {
-      renderHook(() => useRookCephContext());
-    }).toThrow('useRookCephContext must be used within a RookCephDataProvider');
-
-    spy.mockRestore();
+describe('RookCephDataProvider', () => {
+  it('requires the provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => renderHook(() => useRookCephContext())).toThrow('within a RookCephDataProvider');
+    vi.restoreAllMocks();
   });
 
-  it('returns context value when inside RookCephDataProvider', async () => {
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <RookCephDataProvider>{children}</RookCephDataProvider>
-    );
+  it('loads every list once and keeps only what belongs to Rook', async () => {
+    const { api, value } = await load(deployment);
+    expect(api.requests.sort()).toEqual(Object.keys(deployment).sort());
+    expect(value.clusterInstalled).toBe(true);
+    expect(value.errors).toEqual([]);
+    expect(value.storageClasses.map(sc => sc.metadata.name)).toEqual([
+      'ceph-block',
+      'ceph-fs',
+      'ceph-bucket',
+    ]);
+    expect(value.persistentVolumes).toHaveLength(2);
+    expect(value.persistentVolumeClaims.map(p => p.metadata.name)).toContain('stuck');
+  });
 
-    const { result } = renderHook(() => useRookCephContext(), { wrapper });
+  it('requests all lists at the same time', async () => {
+    const api = fakeApi(deployment);
+    let release = () => {};
+    const gate = new Promise<void>(resolve => (release = resolve));
+    const respond = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string) => {
+      const response = respond(input);
+      await gate;
+      return response;
+    });
+    renderPage(<p>page</p>);
+    await waitFor(() => expect(api.requests).toHaveLength(8));
+    await act(async () => release());
+  });
 
-    expect(result.current).toBeDefined();
-    expect(result.current.storageClasses).toBeInstanceOf(Array);
-    expect(result.current.persistentVolumes).toBeInstanceOf(Array);
-    expect(result.current.persistentVolumeClaims).toBeInstanceOf(Array);
-    expect(result.current.cephClusters).toBeInstanceOf(Array);
-    expect(result.current.blockPools).toBeInstanceOf(Array);
-    expect(result.current.filesystems).toBeInstanceOf(Array);
-    expect(result.current.objectStores).toBeInstanceOf(Array);
-    expect(result.current.operatorPods).toBeInstanceOf(Array);
-    expect(result.current.monPods).toBeInstanceOf(Array);
-    expect(result.current.osdPods).toBeInstanceOf(Array);
-    expect(result.current.mgrPods).toBeInstanceOf(Array);
-    expect(typeof result.current.refresh).toBe('function');
+  it('treats a missing CRD as "not installed" rather than an error', async () => {
+    const { value } = await load({
+      '/apis/storage.k8s.io/v1/storageclasses': [otherClass],
+      '/api/v1/persistentvolumes': [],
+      '/api/v1/persistentvolumeclaims': [],
+      '/api/v1/namespaces/rook-ceph/pods': [],
+    });
+    expect(value.clusterInstalled).toBe(false);
+    expect(value.errors).toEqual([]);
+    expect(value.daemonGroups).toEqual([]);
+  });
+
+  it('reports a forbidden list and does not claim that Rook is missing', async () => {
+    const { value } = await load(deployment, { [`${CEPH_API}/cephclusters`]: 403 });
+    expect(value.clusterInstalled).toBeNull();
+    expect(value.errors).toEqual([
+      { resource: 'cephclusters', status: 403, message: 'Failed with 403' },
+    ]);
+  });
+
+  it('does not report daemons as missing when pods could not be listed', async () => {
+    const { value } = await load(deployment, { '/api/v1/namespaces/rook-ceph/pods': 500 });
+    expect(value.daemonGroups).toEqual([]);
+    expect(value.errors.map(e => e.resource)).toEqual(['pods']);
+  });
+
+  it('follows a cluster to its own namespace', async () => {
+    const { value } = await load({
+      ...deployment,
+      [`${CEPH_API}/cephclusters`]: [
+        { ...cluster, metadata: { name: 'ceph', namespace: 'storage' } },
+      ],
+      '/apis/storage.k8s.io/v1/storageclasses': [
+        { ...blockClass, provisioner: 'storage.rbd.csi.ceph.com' },
+      ],
+      '/api/v1/namespaces/storage/pods': [
+        pod('mon-a', { app: 'rook-ceph-mon' }, { namespace: 'storage' }),
+      ],
+    });
+    await waitFor(() => expect(value.clusterInstalled).toBe(true));
+    const mon = value.daemonGroups.find(g => g.id === 'mon');
+    expect(mon?.pods.map(p => p.metadata.namespace)).toEqual(['storage']);
+  });
+});
+
+describe('rookNamespaces', () => {
+  it('combines cluster and operator namespaces, with a default', () => {
+    const elsewhere = { ...cluster, metadata: { name: 'b', namespace: 'second' } };
+    expect(rookNamespaces([cluster, elsewhere], [blockClass])).toEqual(['rook-ceph', 'second']);
+    expect(rookNamespaces([], [])).toEqual(['rook-ceph']);
   });
 });

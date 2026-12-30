@@ -1,9 +1,4 @@
-/**
- * headlamp-rook-plugin — entry point.
- *
- * Registers sidebar entries, routes, detail view sections, table column
- * processors, and app bar action for Rook-Ceph visibility in Headlamp.
- */
+/** headlamp-rook-plugin entry point: registers everything the plugin adds to Headlamp. */
 
 import {
   registerDetailsViewSection,
@@ -16,10 +11,11 @@ import { RookCephDataProvider } from './api/RookCephDataContext';
 import BlockPoolsPage from './components/BlockPoolsPage';
 import CephPodDetailSection from './components/CephPodDetailSection';
 import FilesystemsPage from './components/FilesystemsPage';
+import { mergeColumns } from './components/integrations/mergeColumns';
 import {
-  buildPVColumns,
-  buildStorageClassColumns,
-} from './components/integrations/StorageClassColumns';
+  PERSISTENT_VOLUME_COLUMNS,
+  STORAGE_CLASS_COLUMNS,
+} from './components/integrations/storageColumns';
 import ObjectStoresPage from './components/ObjectStoresPage';
 import OverviewPage from './components/OverviewPage';
 import PodsPage from './components/PodsPage';
@@ -28,239 +24,121 @@ import PVDetailSection from './components/PVDetailSection';
 import StorageClassesPage from './components/StorageClassesPage';
 import VolumesPage from './components/VolumesPage';
 
-// ---------------------------------------------------------------------------
-// Sidebar entries
-// ---------------------------------------------------------------------------
+interface PluginPage {
+  /** Identifies the sidebar entry. */
+  id: string;
+  label: string;
+  /** Shown in the browser tab. */
+  title: string;
+  path: string;
+  icon: string;
+  Page: React.ComponentType;
+}
+
+const SIDEBAR_ROOT = 'rook-ceph';
+
+const PAGES: PluginPage[] = [
+  {
+    id: 'rook-ceph-overview',
+    label: 'Overview',
+    title: 'Rook Overview',
+    path: '/rook-ceph',
+    icon: 'mdi:view-dashboard',
+    Page: OverviewPage,
+  },
+  {
+    id: 'rook-ceph-blockpools',
+    label: 'Block Pools',
+    title: 'Rook Block Pools',
+    path: '/rook-ceph/block-pools',
+    icon: 'mdi:database',
+    Page: BlockPoolsPage,
+  },
+  {
+    id: 'rook-ceph-filesystems',
+    label: 'Filesystems',
+    title: 'Rook Filesystems',
+    path: '/rook-ceph/filesystems',
+    icon: 'mdi:folder-network',
+    Page: FilesystemsPage,
+  },
+  {
+    id: 'rook-ceph-objectstores',
+    label: 'Object Stores',
+    title: 'Rook Object Stores',
+    path: '/rook-ceph/object-stores',
+    icon: 'mdi:bucket',
+    Page: ObjectStoresPage,
+  },
+  {
+    id: 'rook-ceph-storage-classes',
+    label: 'Storage Classes',
+    title: 'Rook Storage Classes',
+    path: '/rook-ceph/storage-classes',
+    icon: 'mdi:database-settings',
+    Page: StorageClassesPage,
+  },
+  {
+    id: 'rook-ceph-volumes',
+    label: 'Volumes',
+    title: 'Rook Volumes',
+    path: '/rook-ceph/volumes',
+    icon: 'mdi:harddisk',
+    Page: VolumesPage,
+  },
+  {
+    id: 'rook-ceph-pods',
+    label: 'Pods',
+    title: 'Rook Pods',
+    path: '/rook-ceph/pods',
+    icon: 'mdi:cube-outline',
+    Page: PodsPage,
+  },
+];
 
 registerSidebarEntry({
   parent: null,
-  name: 'rook-ceph',
+  name: SIDEBAR_ROOT,
   label: 'Rook',
   url: '/rook-ceph',
   icon: 'mdi:database-cog',
 });
 
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-overview',
-  label: 'Overview',
-  url: '/rook-ceph',
-  icon: 'mdi:view-dashboard',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-blockpools',
-  label: 'Block Pools',
-  url: '/rook-ceph/block-pools',
-  icon: 'mdi:database',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-filesystems',
-  label: 'Filesystems',
-  url: '/rook-ceph/filesystems',
-  icon: 'mdi:folder-network',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-objectstores',
-  label: 'Object Stores',
-  url: '/rook-ceph/object-stores',
-  icon: 'mdi:bucket',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-storage-classes',
-  label: 'Storage Classes',
-  url: '/rook-ceph/storage-classes',
-  icon: 'mdi:database-settings',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-volumes',
-  label: 'Volumes',
-  url: '/rook-ceph/volumes',
-  icon: 'mdi:harddisk',
-});
-
-registerSidebarEntry({
-  parent: 'rook-ceph',
-  name: 'rook-ceph-pods',
-  label: 'Pods',
-  url: '/rook-ceph/pods',
-  icon: 'mdi:cube-outline',
-});
-
-// ---------------------------------------------------------------------------
-// Routes
-// ---------------------------------------------------------------------------
-
-registerRoute({
-  path: '/rook-ceph',
-  sidebar: 'rook-ceph-overview',
-  name: 'rook-ceph-overview',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <OverviewPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/block-pools',
-  sidebar: 'rook-ceph-blockpools',
-  name: 'rook-ceph-blockpools',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <BlockPoolsPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/filesystems',
-  sidebar: 'rook-ceph-filesystems',
-  name: 'rook-ceph-filesystems',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <FilesystemsPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/object-stores',
-  sidebar: 'rook-ceph-objectstores',
-  name: 'rook-ceph-objectstores',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <ObjectStoresPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/storage-classes',
-  sidebar: 'rook-ceph-storage-classes',
-  name: 'rook-ceph-storage-classes',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <StorageClassesPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/volumes',
-  sidebar: 'rook-ceph-volumes',
-  name: 'rook-ceph-volumes',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <VolumesPage />
-    </RookCephDataProvider>
-  ),
-});
-
-registerRoute({
-  path: '/rook-ceph/pods',
-  sidebar: 'rook-ceph-pods',
-  name: 'rook-ceph-pods',
-  exact: true,
-  component: () => (
-    <RookCephDataProvider>
-      <PodsPage />
-    </RookCephDataProvider>
-  ),
-});
-
-// ---------------------------------------------------------------------------
-// Detail view section — PVC pages
-// ---------------------------------------------------------------------------
-
-registerDetailsViewSection(({ resource }) => {
-  if (resource?.kind !== 'PersistentVolumeClaim') return null;
-
-  return (
-    <RookCephDataProvider>
-      <PVCDetailSection resource={resource} />
-    </RookCephDataProvider>
-  );
-});
-
-// ---------------------------------------------------------------------------
-// Detail view section — PV pages
-// ---------------------------------------------------------------------------
-
-registerDetailsViewSection(({ resource }) => {
-  if (resource?.kind !== 'PersistentVolume') return null;
-  return <PVDetailSection resource={resource} />;
-});
-
-// ---------------------------------------------------------------------------
-// Detail view section — Pod pages (Rook-Ceph daemon pods only)
-// ---------------------------------------------------------------------------
-
-registerDetailsViewSection(({ resource }) => {
-  if (resource?.kind !== 'Pod') return null;
-  return <CephPodDetailSection resource={resource} />;
-});
-
-// ---------------------------------------------------------------------------
-// Table column processors — native StorageClass and PV tables
-// ---------------------------------------------------------------------------
-
-// Merges incoming columns into existing ones by label.
-// If a column with the same label already exists, the incoming getValue/render
-// takes priority and falls back to the existing one (for mixed-driver tables).
-function mergeColumns<T>(
-  existing: T[],
-  incoming: Array<{
-    label: string;
-    getValue: (r: unknown) => unknown;
-    render: (r: unknown) => React.ReactNode;
-  }>
-): T[] {
-  type ObjCol = {
-    label: string;
-    getValue: (r: unknown) => unknown;
-    render: (r: unknown) => React.ReactNode;
-  };
-  const isObjCol = (c: unknown): c is ObjCol => typeof c === 'object' && c !== null && 'label' in c;
-  const result = [...existing];
-  const toAppend: typeof incoming = [];
-  for (const col of incoming) {
-    const idx = result.findIndex(c => isObjCol(c) && (c as ObjCol).label === col.label);
-    if (idx !== -1) {
-      const prev = result[idx] as ObjCol;
-      result[idx] = {
-        label: col.label,
-        getValue: (r: unknown) => col.getValue(r) ?? prev.getValue(r),
-        render: (r: unknown) => (col.getValue(r) !== null ? col.render(r) : prev.render(r)),
-      } as unknown as T;
-    } else {
-      toAppend.push(col);
-    }
-  }
-  return [...result, ...(toAppend as unknown as T[])];
+for (const { id, label, title, path, icon, Page } of PAGES) {
+  registerSidebarEntry({ parent: SIDEBAR_ROOT, name: id, label, url: path, icon });
+  registerRoute({
+    path,
+    sidebar: id,
+    name: title,
+    exact: true,
+    component: () => (
+      <RookCephDataProvider>
+        <Page />
+      </RookCephDataProvider>
+    ),
+  });
 }
 
+registerDetailsViewSection(({ resource }) => {
+  switch (resource?.kind) {
+    case 'PersistentVolumeClaim':
+      return <PVCDetailSection resource={resource} />;
+    case 'PersistentVolume':
+      return <PVDetailSection resource={resource} />;
+    case 'Pod':
+      return <CephPodDetailSection resource={resource} />;
+    default:
+      return null;
+  }
+});
+
 registerResourceTableColumnsProcessor(({ id, columns }) => {
-  if (id === 'headlamp-storageclasses') {
-    return mergeColumns(columns, buildStorageClassColumns());
+  switch (id) {
+    case 'headlamp-storageclasses':
+      return mergeColumns(columns, STORAGE_CLASS_COLUMNS);
+    case 'headlamp-persistentvolumes':
+      return mergeColumns(columns, PERSISTENT_VOLUME_COLUMNS);
+    default:
+      return columns;
   }
-  if (id === 'headlamp-persistentvolumes') {
-    return mergeColumns(columns, buildPVColumns());
-  }
-  return columns;
 });

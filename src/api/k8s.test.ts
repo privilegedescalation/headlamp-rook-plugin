@@ -1,287 +1,239 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterRookCephPersistentVolumes,
+  blockClass,
+  blockVolume,
+  boundClaim,
+  bucketClass,
+  cluster,
+  erasureCodedPool,
+  otherClaim,
+  otherClass,
+  otherVolume,
+  pendingClaim,
+  pod,
+  replicatedPool,
+  staticClaim,
+  staticVolume,
+} from '../test/fixtures';
+import {
+  backingStore,
+  CephCluster,
   filterRookCephPVCs,
-  filterRookCephStorageClasses,
-  findBoundPv,
   formatAccessModes,
   formatAge,
   formatBytes,
+  formatProtocol,
+  formatRedundancy,
   formatStorageType,
   getPodRestarts,
   healthToStatus,
-  isKubeList,
-  isPodReady,
   isRookCephPersistentVolume,
   isRookCephProvisioner,
   isRookCephStorageClass,
+  parseRookProvisioner,
   parseStorageToBytes,
   phaseToStatus,
-  ROOK_CEPH_CEPHFS_PROVISIONER,
-  ROOK_CEPH_RBD_PROVISIONER,
-  storageClassType,
+  podStatus,
+  sortByHealth,
+  storageTypeOf,
+  unwrapKubeObject,
 } from './k8s';
 
-describe('isRookCephProvisioner', () => {
-  it('recognises default namespace RBD provisioner', () => {
-    expect(isRookCephProvisioner(ROOK_CEPH_RBD_PROVISIONER)).toBe(true);
+describe('parseRookProvisioner', () => {
+  it.each([
+    ['rook-ceph.rbd.csi.ceph.com', 'rook-ceph', 'rbd'],
+    ['storage.cephfs.csi.ceph.com', 'storage', 'cephfs'],
+    ['rook-ceph.nfs.csi.ceph.com', 'rook-ceph', 'nfs'],
+    ['rook-ceph.ceph.rook.io/bucket', 'rook-ceph', 'bucket'],
+  ])('recognises %s', (provisioner, namespace, type) => {
+    expect(parseRookProvisioner(provisioner)).toEqual({ namespace, type });
+    expect(isRookCephProvisioner(provisioner)).toBe(true);
   });
 
-  it('recognises default namespace CephFS provisioner', () => {
-    expect(isRookCephProvisioner(ROOK_CEPH_CEPHFS_PROVISIONER)).toBe(true);
+  it.each([undefined, '', 'rancher.io/local-path', 'rbd.csi.ceph.com', 'tns.csi.io'])(
+    'rejects %s',
+    provisioner => {
+      expect(parseRookProvisioner(provisioner)).toBeNull();
+      expect(storageTypeOf(provisioner)).toBe('unknown');
+    }
+  );
+});
+
+describe('type guards', () => {
+  it('accepts only Rook StorageClasses', () => {
+    expect([blockClass, bucketClass, otherClass, null, 'x'].map(isRookCephStorageClass)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
-  it('recognises custom namespace provisioners', () => {
-    expect(isRookCephProvisioner('my-namespace.rbd.csi.ceph.com')).toBe(true);
-    expect(isRookCephProvisioner('my-namespace.cephfs.csi.ceph.com')).toBe(true);
-  });
-
-  it('rejects non-rook provisioners', () => {
-    expect(isRookCephProvisioner('tns.csi.io')).toBe(false);
-    expect(isRookCephProvisioner('ebs.csi.aws.com')).toBe(false);
-    expect(isRookCephProvisioner('')).toBe(false);
+  it('accepts only Rook PersistentVolumes', () => {
+    const items = [blockVolume, staticVolume, otherVolume, { spec: {} }, {}, null];
+    expect(items.map(isRookCephPersistentVolume)).toEqual([true, true, false, false, false, false]);
   });
 });
 
-describe('isRookCephStorageClass', () => {
-  it('accepts a Rook-Ceph SC', () => {
-    const sc = { metadata: { name: 'rook-ceph-block' }, provisioner: ROOK_CEPH_RBD_PROVISIONER };
-    expect(isRookCephStorageClass(sc)).toBe(true);
-  });
-
-  it('rejects a non-Rook SC', () => {
-    const sc = { metadata: { name: 'other' }, provisioner: 'tns.csi.io' };
-    expect(isRookCephStorageClass(sc)).toBe(false);
-  });
-
-  it('rejects null / non-object', () => {
-    expect(isRookCephStorageClass(null)).toBe(false);
-    expect(isRookCephStorageClass('string')).toBe(false);
-  });
-});
-
-describe('filterRookCephStorageClasses', () => {
-  it('filters to Rook-Ceph only', () => {
-    const items = [
-      { metadata: { name: 'rook-block' }, provisioner: ROOK_CEPH_RBD_PROVISIONER },
-      { metadata: { name: 'other' }, provisioner: 'tns.csi.io' },
-      { metadata: { name: 'rook-cephfs' }, provisioner: ROOK_CEPH_CEPHFS_PROVISIONER },
-    ];
-    const result = filterRookCephStorageClasses(items);
-    expect(result).toHaveLength(2);
-    expect(result.map(s => s.metadata.name)).toEqual(['rook-block', 'rook-cephfs']);
-  });
-});
-
-describe('storageClassType', () => {
-  it('returns rbd for RBD provisioner', () => {
-    const sc = { metadata: { name: 'x' }, provisioner: ROOK_CEPH_RBD_PROVISIONER };
-    expect(storageClassType(sc)).toBe('rbd');
-  });
-
-  it('returns cephfs for CephFS provisioner', () => {
-    const sc = { metadata: { name: 'x' }, provisioner: ROOK_CEPH_CEPHFS_PROVISIONER };
-    expect(storageClassType(sc)).toBe('cephfs');
-  });
-});
-
-describe('isRookCephPersistentVolume', () => {
-  it('accepts a Rook-Ceph PV', () => {
-    const pv = {
-      metadata: { name: 'pvc-123' },
-      spec: { csi: { driver: ROOK_CEPH_RBD_PROVISIONER } },
-    };
-    expect(isRookCephPersistentVolume(pv)).toBe(true);
-  });
-
-  it('rejects a non-Rook PV', () => {
-    const pv = { metadata: { name: 'other' }, spec: { csi: { driver: 'tns.csi.io' } } };
-    expect(isRookCephPersistentVolume(pv)).toBe(false);
-  });
-
-  it('rejects PVs with no spec.csi', () => {
-    expect(isRookCephPersistentVolume({ metadata: { name: 'x' }, spec: {} })).toBe(false);
-  });
-});
-
-describe('filterRookCephPersistentVolumes', () => {
-  it('returns only Rook-Ceph PVs', () => {
-    const items = [
-      { metadata: { name: 'pv-a' }, spec: { csi: { driver: ROOK_CEPH_RBD_PROVISIONER } } },
-      { metadata: { name: 'pv-b' }, spec: { csi: { driver: 'tns.csi.io' } } },
-    ];
-    expect(filterRookCephPersistentVolumes(items)).toHaveLength(1);
+describe('unwrapKubeObject', () => {
+  it('returns the raw JSON of Headlamp objects and leaves others alone', () => {
+    expect(unwrapKubeObject({ jsonData: blockClass })).toBe(blockClass);
+    expect(unwrapKubeObject(blockClass)).toBe(blockClass);
+    expect(unwrapKubeObject(null)).toBeNull();
   });
 });
 
 describe('filterRookCephPVCs', () => {
-  it('returns PVCs bound to Rook-Ceph PVs', () => {
-    const pvs = [
-      {
-        metadata: { name: 'pv-1' },
-        spec: {
-          csi: { driver: ROOK_CEPH_RBD_PROVISIONER },
-          claimRef: { name: 'my-pvc', namespace: 'default' },
-        },
-      },
-    ];
-    const pvcs = [
-      { metadata: { name: 'my-pvc', namespace: 'default' }, spec: {} },
-      { metadata: { name: 'other-pvc', namespace: 'default' }, spec: {} },
-    ];
-    const result = filterRookCephPVCs(pvcs as never, pvs as never);
-    expect(result).toHaveLength(1);
-    expect(result[0].metadata.name).toBe('my-pvc');
+  const claims = [boundClaim, staticClaim, pendingClaim, otherClaim];
+
+  it('includes claims that are bound, static, or still pending', () => {
+    expect(filterRookCephPVCs(claims, [blockClass], [blockVolume, staticVolume])).toEqual([
+      boundClaim,
+      staticClaim,
+      pendingClaim,
+    ]);
+  });
+
+  it('finds a pending claim by its StorageClass before a provisioner is recorded', () => {
+    const unannotated = { ...pendingClaim, metadata: { name: 'stuck', namespace: 'apps' } };
+    expect(filterRookCephPVCs([unannotated], [blockClass], [])).toEqual([unannotated]);
+    expect(filterRookCephPVCs([unannotated], [], [])).toEqual([]);
   });
 });
 
-describe('findBoundPv', () => {
-  it('finds the matching PV', () => {
-    const pv = {
-      metadata: { name: 'pv-1' },
-      spec: {
-        csi: { driver: ROOK_CEPH_RBD_PROVISIONER },
-        claimRef: { name: 'my-pvc', namespace: 'default' },
-      },
-    };
-    const pvc = { metadata: { name: 'my-pvc', namespace: 'default' }, spec: {} };
-    const result = findBoundPv(pvc as never, [pv] as never);
-    expect(result?.metadata.name).toBe('pv-1');
+describe('backingStore', () => {
+  it('names the pool, or says what it names instead', () => {
+    expect(backingStore({ pool: 'p', fsName: 'fs' })).toBe('p');
+    expect(backingStore({ fsName: 'fs' })).toBe('fs (filesystem)');
+    expect(backingStore({ objectStoreName: 'store' })).toBe('store (object store)');
+    expect(backingStore({})).toBeNull();
+    expect(backingStore(undefined)).toBeNull();
   });
 });
 
-describe('healthToStatus', () => {
-  it('maps health strings correctly', () => {
-    expect(healthToStatus('HEALTH_OK')).toBe('success');
-    expect(healthToStatus('HEALTH_WARN')).toBe('warning');
-    expect(healthToStatus('HEALTH_ERR')).toBe('error');
-    expect(healthToStatus(undefined)).toBe('error');
+describe('formatRedundancy', () => {
+  it('ignores the zeroed erasure coding defaults on replicated pools', () => {
+    expect(formatRedundancy(replicatedPool.spec)).toBe('3× replicated');
+  });
+
+  it('describes erasure coding', () => {
+    expect(formatRedundancy(erasureCodedPool.spec)).toBe('EC 4+2');
+  });
+
+  it('has a placeholder for unknown pools', () => {
+    expect(formatRedundancy(undefined)).toBe('—');
   });
 });
 
-describe('phaseToStatus', () => {
-  it('maps phase strings correctly', () => {
-    expect(phaseToStatus('Ready')).toBe('success');
-    expect(phaseToStatus('Bound')).toBe('success');
-    expect(phaseToStatus('Progressing')).toBe('warning');
-    expect(phaseToStatus('Pending')).toBe('warning');
-    expect(phaseToStatus('Failed')).toBe('error');
-    expect(phaseToStatus(undefined)).toBe('error');
+describe('statuses', () => {
+  it('maps cluster health, keeping unknown health neutral', () => {
+    expect(['HEALTH_OK', 'HEALTH_WARN', 'HEALTH_ERR', undefined].map(healthToStatus)).toEqual([
+      'success',
+      'warning',
+      'error',
+      '',
+    ]);
+  });
+
+  it.each([
+    ['Ready', 'success'],
+    ['Connected', 'success'],
+    ['Bound', 'success'],
+    ['Connecting', 'warning'],
+    ['Pending', 'warning'],
+    ['Failure', 'error'],
+    ['Lost', 'error'],
+    ['SomethingNew', ''],
+    [undefined, ''],
+  ])('maps phase %s to "%s"', (phase, status) => {
+    expect(phaseToStatus(phase)).toBe(status);
+  });
+
+  it('puts the clusters that need attention first', () => {
+    const named = (name: string, health?: string): CephCluster => ({
+      ...cluster,
+      metadata: { name },
+      status: { ceph: { health } },
+    });
+    const sorted = sortByHealth([
+      named('ok', 'HEALTH_OK'),
+      named('new'),
+      named('warn', 'HEALTH_WARN'),
+      named('err', 'HEALTH_ERR'),
+    ]);
+    expect(sorted.map(c => c.metadata.name)).toEqual(['err', 'warn', 'new', 'ok']);
+  });
+
+  it('treats completed pods as fine and pending ones as a warning', () => {
+    expect(podStatus(pod('a', {}))).toBe('success');
+    expect(podStatus(pod('a', {}, { ready: false, phase: 'Succeeded' }))).toBe('success');
+    expect(podStatus(pod('a', {}, { ready: false, phase: 'Pending' }))).toBe('warning');
+    expect(podStatus(pod('a', {}, { ready: false }))).toBe('error');
   });
 });
 
-describe('isPodReady', () => {
-  it('returns true when Ready condition is True', () => {
-    const pod = {
-      metadata: { name: 'p' },
-      status: { conditions: [{ type: 'Ready', status: 'True' }] },
-    };
-    expect(isPodReady(pod as never)).toBe(true);
+describe('formatting', () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+  it.each([
+    [30, '30s'],
+    [5 * 60, '5m'],
+    [3 * 3600, '3h'],
+    [2 * 86400, '2d'],
+    [-60, '0s'],
+  ])('formats an age of %s seconds as %s', (seconds, expected) => {
+    expect(formatAge(ago(seconds))).toBe(expected);
   });
 
-  it('returns false when Ready condition is False', () => {
-    const pod = {
-      metadata: { name: 'p' },
-      status: { conditions: [{ type: 'Ready', status: 'False' }] },
-    };
-    expect(isPodReady(pod as never)).toBe(false);
-  });
-});
-
-describe('getPodRestarts', () => {
-  it('sums restart counts across containers', () => {
-    const pod = {
-      metadata: { name: 'p' },
-      status: {
-        containerStatuses: [
-          { name: 'c1', ready: true, restartCount: 2 },
-          { name: 'c2', ready: true, restartCount: 3 },
-        ],
-      },
-    };
-    expect(getPodRestarts(pod as never)).toBe(5);
-  });
-});
-
-describe('formatAge', () => {
-  it('returns unknown for undefined', () => {
+  it('does not invent an age for missing or invalid timestamps', () => {
     expect(formatAge(undefined)).toBe('unknown');
+    expect(formatAge('not a date')).toBe('unknown');
   });
 
-  it('formats seconds', () => {
-    const ts = new Date(Date.now() - 30_000).toISOString();
-    expect(formatAge(ts)).toBe('30s');
+  it.each([
+    [0, '0 B'],
+    [1023, '1023 B'],
+    [1024, '1.0 KiB'],
+    [1.5 * 1024 ** 4, '1.5 TiB'],
+    [2 * 1024 ** 5, '2.0 PiB'],
+    [3 * 1024 ** 6, '3.0 EiB'],
+    [-1, '—'],
+    [NaN, '—'],
+  ])('formats %s bytes as %s', (bytes, expected) => {
+    expect(formatBytes(bytes)).toBe(expected);
   });
 
-  it('formats minutes', () => {
-    const ts = new Date(Date.now() - 5 * 60_000).toISOString();
-    expect(formatAge(ts)).toBe('5m');
+  it.each([
+    ['10Gi', 10 * 1024 ** 3],
+    ['1.5Ti', 1.5 * 1024 ** 4],
+    ['2Ei', 2 * 1024 ** 6],
+    ['5k', 5000],
+    ['1E', 1e18],
+    ['1e3', 1000],
+    ['1E3', 1000],
+    ['500m', 0.5],
+    ['1024', 1024],
+    ['junk', 0],
+    ['', 0],
+    [undefined, 0],
+  ])('parses the quantity %s', (quantity, expected) => {
+    expect(parseStorageToBytes(quantity)).toBe(expected);
   });
 
-  it('formats hours', () => {
-    const ts = new Date(Date.now() - 3 * 3600_000).toISOString();
-    expect(formatAge(ts)).toBe('3h');
-  });
-
-  it('formats days', () => {
-    const ts = new Date(Date.now() - 2 * 86400_000).toISOString();
-    expect(formatAge(ts)).toBe('2d');
-  });
-});
-
-describe('formatAccessModes', () => {
   it('abbreviates access modes', () => {
-    expect(formatAccessModes(['ReadWriteOnce'])).toBe('RWO');
-    expect(formatAccessModes(['ReadWriteMany', 'ReadOnlyMany'])).toBe('RWX, ROX');
-  });
-
-  it('returns — for empty', () => {
+    expect(formatAccessModes(['ReadWriteOnce', 'ReadOnlyMany', 'Custom'])).toBe('RWO, ROX, Custom');
     expect(formatAccessModes([])).toBe('—');
     expect(formatAccessModes(undefined)).toBe('—');
   });
-});
 
-describe('formatBytes', () => {
-  it('formats various byte sizes', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(1024)).toBe('1.0 KiB');
-    expect(formatBytes(1024 ** 2)).toBe('1.0 MiB');
-    expect(formatBytes(1024 ** 3)).toBe('1.0 GiB');
-    expect(formatBytes(1024 ** 4)).toBe('1.0 TiB');
-  });
-});
-
-describe('parseStorageToBytes', () => {
-  it('parses Gi suffix', () => {
-    expect(parseStorageToBytes('10Gi')).toBe(10 * 1024 ** 3);
-  });
-
-  it('parses Mi suffix', () => {
-    expect(parseStorageToBytes('512Mi')).toBe(512 * 1024 ** 2);
-  });
-
-  it('returns 0 for invalid', () => {
-    expect(parseStorageToBytes('invalid')).toBe(0);
-  });
-});
-
-describe('formatStorageType', () => {
-  it('formats storage types', () => {
-    expect(formatStorageType('rbd')).toBe('Block (RBD)');
+  it('labels storage types', () => {
     expect(formatStorageType('cephfs')).toBe('Filesystem (CephFS)');
-    expect(formatStorageType('unknown')).toBe('Unknown');
-  });
-});
-
-describe('isKubeList', () => {
-  it('accepts objects with items array', () => {
-    expect(isKubeList({ items: [] })).toBe(true);
-    expect(isKubeList({ items: [1, 2] })).toBe(true);
+    expect(formatProtocol('bucket')).toBe('Bucket');
   });
 
-  it('rejects non-list shapes', () => {
-    expect(isKubeList(null)).toBe(false);
-    expect(isKubeList({})).toBe(false);
-    expect(isKubeList({ items: 'not-array' })).toBe(false);
+  it('sums restarts over containers', () => {
+    expect(getPodRestarts(pod('a', {}, { restarts: 4 }))).toBe(4);
+    expect(getPodRestarts({ metadata: { name: 'a' } })).toBe(0);
   });
 });
