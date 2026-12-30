@@ -27,6 +27,7 @@ const RESTARTS_COLUMN: RookTableColumn<RookCephPod> = { label: 'Restarts', value
 
 const POD_COLUMNS: RookTableColumn<RookCephPod>[] = [
   { label: 'Name', value: p => p.metadata.name, render: p => <PodLink pod={p} />, width: '2fr' },
+  { label: 'Namespace', value: p => p.metadata.namespace ?? '—' },
   STATUS_COLUMN,
   NODE_COLUMN,
   RESTARTS_COLUMN,
@@ -44,7 +45,7 @@ const OSD_COLUMNS: RookTableColumn<RookCephPod>[] = [
     render: p => p.metadata.labels?.['osd'] ?? '—',
     width: 'min-content',
   },
-  ...POD_COLUMNS.slice(0, 3),
+  ...POD_COLUMNS.slice(0, 4),
   labelColumn('Device Class', 'device-class'),
   labelColumn('Store', 'osd-store'),
   labelColumn('Failure Domain', 'failure-domain'),
@@ -80,12 +81,15 @@ export default function PodsPage() {
   const total = daemons.reduce((sum, group) => sum + group.pods.length, 0);
   const ready = daemons.reduce((sum, group) => sum + group.ready, 0);
   const missing = daemons.filter(group => group.pods.length === 0).map(group => group.title);
-  const healthy = total > 0 && ready === total && missing.length === 0;
+  const relevant = errors.filter(
+    e => !['persistentvolumes', 'persistentvolumeclaims', 'cephblockpools'].includes(e.resource)
+  );
+  const healthy = relevant.length === 0 && total > 0 && ready === total && missing.length === 0;
 
   return (
     <>
       <SectionHeader title="Rook-Ceph Pods" />
-      <DataErrors errors={errors.filter(e => e.resource === 'pods')} />
+      <DataErrors errors={relevant} />
 
       {daemonGroups.length > 0 ? (
         <SectionBox title="Summary">
@@ -95,7 +99,7 @@ export default function PodsPage() {
                 name: 'Daemons',
                 value: (
                   <StatusLabel status={healthy ? 'success' : 'warning'}>
-                    {ready}/{total} pods ready
+                    {ready}/{total} pods ready{relevant.length > 0 ? ' (partial)' : ''}
                   </StatusLabel>
                 ),
               },
@@ -104,7 +108,7 @@ export default function PodsPage() {
           />
         </SectionBox>
       ) : (
-        !errors.some(e => e.resource === 'pods') && (
+        relevant.length === 0 && (
           <SectionBox title="No Pods">
             <NameValueTable rows={[{ name: 'Status', value: 'No Rook-Ceph pods found.' }]} />
           </SectionBox>
@@ -112,7 +116,7 @@ export default function PodsPage() {
       )}
 
       {daemonGroups.map(group => (
-        <DaemonSection key={group.id} group={group} />
+        <DaemonSection key={JSON.stringify([group.namespace, group.id])} group={group} />
       ))}
     </>
   );

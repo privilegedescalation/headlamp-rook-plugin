@@ -95,6 +95,7 @@ export function daemonRole(id: DaemonRoleId): DaemonRole {
 
 export interface DaemonGroup {
   id: DaemonRoleId;
+  namespace?: string;
   title: string;
   pods: RookCephPod[];
   ready: number;
@@ -144,7 +145,10 @@ function summarize(id: DaemonRoleId, pods: RookCephPod[], ready: number): [Statu
   if (daemonRole(id).isJob) {
     const done = pods.filter(p => p.status?.phase === 'Succeeded').length;
     const failed = pods.some(p => p.status?.phase === 'Failed');
-    return [failed ? 'error' : 'success', `${done}/${pods.length} completed`];
+    return [
+      failed ? 'error' : done === pods.length ? 'success' : 'warning',
+      `${done}/${pods.length} completed`,
+    ];
   }
   const status = ready === pods.length ? 'success' : ready > 0 ? 'warning' : 'error';
   return [status, `${ready}/${pods.length} ready`];
@@ -155,7 +159,10 @@ export function groupDaemons(pods: RookCephPod[], expected: Set<DaemonRoleId>): 
   const byRole = new Map<DaemonRoleId, RookCephPod[]>();
   for (const pod of pods) {
     const id = getDaemonRole(pod.metadata.labels);
-    if (id) byRole.set(id, [...(byRole.get(id) ?? []), pod]);
+    if (!id) continue;
+    const bucket = byRole.get(id);
+    if (bucket) bucket.push(pod);
+    else byRole.set(id, [pod]);
   }
   return ROLE_IDS.filter(id => byRole.has(id) || expected.has(id)).map(id => {
     const members = (byRole.get(id) ?? []).sort(comparePods);
@@ -164,4 +171,45 @@ export function groupDaemons(pods: RookCephPod[], expected: Set<DaemonRoleId>): 
     const role = daemonRole(id);
     return { id, title: role.groupLabel ?? role.label, pods: members, ready, status, summary };
   });
+}
+
+/** Operator and CSI services can serve several deployments. Ceph daemons cannot. */
+function sharedRole(id: DaemonRoleId) {
+  return id === 'operator' || id.startsWith('csi-');
+}
+
+export function deploymentDaemons(
+  resources: Parameters<typeof expectedDaemons>[0],
+  pods: RookCephPod[],
+  failedNamespaces: Set<string>,
+  incomplete: boolean
+): DaemonGroup[] {
+  const { cephClusters, filesystems, objectStores } = resources;
+  const scopes = new Set([...cephClusters, ...pods].map(x => x.metadata.namespace ?? ''));
+  const shared = groupDaemons(pods, incomplete ? new Set() : expectedDaemons(resources)).filter(
+    group => sharedRole(group.id)
+  );
+  const local: DaemonGroup[] = [];
+  for (const namespace of scopes) {
+    const here = (item: Pick<RookCephPod, 'metadata'>) =>
+      (item.metadata.namespace ?? '') === namespace;
+    const expected =
+      failedNamespaces.has(namespace) || failedNamespaces.has('*')
+        ? new Set<DaemonRoleId>()
+        : expectedDaemons({
+            cephClusters: cephClusters.filter(here),
+            filesystems: filesystems.filter(here),
+            objectStores: objectStores.filter(here),
+            storageClasses: [],
+          });
+    for (const group of groupDaemons(pods.filter(here), expected)) {
+      if (sharedRole(group.id)) continue;
+      local.push({
+        ...group,
+        namespace,
+        title: scopes.size > 1 ? namespace + ' / ' + group.title : group.title,
+      });
+    }
+  }
+  return [...shared, ...local];
 }

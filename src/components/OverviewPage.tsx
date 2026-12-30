@@ -101,6 +101,7 @@ const POOL_COLUMNS: RookTableColumn<CephBlockPool>[] = [
     value: p => p.metadata.name,
     render: p => <CustomResourceLink plural="cephblockpools" item={p} />,
   },
+  { label: 'Namespace', value: item => item.metadata.namespace ?? '—' },
   {
     label: 'Phase',
     value: p => p.status?.phase ?? 'Unknown',
@@ -117,6 +118,7 @@ const FILESYSTEM_COLUMNS: RookTableColumn<CephFilesystem>[] = [
     value: f => f.metadata.name,
     render: f => <CustomResourceLink plural="cephfilesystems" item={f} />,
   },
+  { label: 'Namespace', value: item => item.metadata.namespace ?? '—' },
   {
     label: 'Phase',
     value: f => f.status?.phase ?? 'Unknown',
@@ -133,6 +135,7 @@ const OBJECT_STORE_COLUMNS: RookTableColumn<CephObjectStore>[] = [
     value: o => o.metadata.name,
     render: o => <CustomResourceLink plural="cephobjectstores" item={o} />,
   },
+  { label: 'Namespace', value: item => item.metadata.namespace ?? '—' },
   {
     label: 'Phase',
     value: o => o.status?.phase ?? 'Unknown',

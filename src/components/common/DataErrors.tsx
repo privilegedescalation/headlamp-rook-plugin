@@ -24,7 +24,7 @@ export default function DataErrors({ errors }: { errors: ResourceError[] }) {
     <SectionBox title="Some data could not be loaded">
       <NameValueTable
         rows={errors.map(error => ({
-          name: error.resource,
+          name: error.namespace ? error.resource + ' / ' + error.namespace : error.resource,
           value: (
             <>
               <StatusLabel status="error">

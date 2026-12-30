@@ -9,7 +9,7 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React, { createContext, useContext, useMemo } from 'react';
 import { ClusterScope, useSourceCluster } from './ClusterScope';
-import { DaemonGroup, expectedDaemons, groupDaemons } from './daemons';
+import { DaemonGroup, deploymentDaemons } from './daemons';
 import {
   CephBlockPool,
   CephCluster,
@@ -47,6 +47,7 @@ export type ResourceName =
 
 export interface ResourceError {
   resource: ResourceName;
+  namespace?: string;
   /** HTTP status, when the API server answered. */
   status?: number;
   message: string;
@@ -82,24 +83,29 @@ export function useRookCephContext(): RookCephContextValue {
 interface LoadedList<T> {
   items: T[];
   loading: boolean;
-  error: ResourceError | null;
+  errors: ResourceError[];
 }
 
 /** Turns the result of a `useList` hook into unwrapped, typed items. */
 function useLoadedList<T>(
   resource: ResourceName,
-  [items, error]: Iterable<unknown> & [unknown[] | null, Partial<ResourceError> | null]
+  result: [unknown[] | null, Partial<ResourceError> | null] & {
+    errors?: Partial<ResourceError>[] | null;
+    isLoading?: boolean;
+  }
 ): LoadedList<T> {
+  const [items, error] = result;
   const unwrapped = useMemo(() => (items ?? []).map(unwrapKubeObject) as T[], [items]);
-  // A missing API means the CRD is not installed, so there are no objects of the kind.
-  const failed = error && error.status !== 404;
-  return {
-    items: unwrapped,
-    loading: items === null && !error,
-    error: failed
-      ? { resource, status: error.status, message: error.message || 'Unknown error' }
-      : null,
-  };
+  const failures = result.errors?.length ? result.errors : error ? [error] : [];
+  const errors = failures
+    .filter(e => !(resource.startsWith('ceph') && e.status === 404 && !e.namespace))
+    .map(e => ({
+      resource,
+      status: e.status,
+      namespace: e.namespace,
+      message: e.message || 'Unknown error',
+    }));
+  return { items: unwrapped, loading: result.isLoading || (items === null && !error), errors };
 }
 
 /**
@@ -187,16 +193,25 @@ function ClusterData({ children }: React.PropsWithChildren) {
     allClaims,
     pods,
   ];
-  const expected = expectedDaemons({
-    cephClusters: clusters.items,
-    filesystems: filesystems.items,
-    objectStores: objectStores.items,
-    storageClasses,
-  });
+  const errors = lists.flatMap(list => list.errors);
+  const daemonErrors = errors.filter(
+    e => !['persistentvolumes', 'persistentvolumeclaims', 'cephblockpools'].includes(e.resource)
+  );
+  const groups = deploymentDaemons(
+    {
+      cephClusters: clusters.items,
+      filesystems: filesystems.items,
+      objectStores: objectStores.items,
+      storageClasses,
+    },
+    pods.items,
+    new Set(pods.errors.map(e => e.namespace ?? '*')),
+    daemonErrors.length > 0
+  );
 
   // Not memoized: this component only renders again when one of the lists changed.
   const value: RookCephContextValue = {
-    clusterInstalled: clusters.error ? null : clusters.items.length > 0,
+    clusterInstalled: clusters.errors.length ? null : clusters.items.length > 0,
     cephClusters: sortByHealth(clusters.items),
     blockPools: blockPools.items,
     filesystems: filesystems.items,
@@ -205,9 +220,9 @@ function ClusterData({ children }: React.PropsWithChildren) {
     persistentVolumes,
     persistentVolumeClaims,
     // Without the pod list, "none found" would be a guess.
-    daemonGroups: pods.error ? [] : groupDaemons(pods.items, expected),
+    daemonGroups: groups,
     loading: lists.some(list => list.loading),
-    errors: lists.flatMap(list => (list.error ? [list.error] : [])),
+    errors,
   };
 
   return <RookCephContext.Provider value={value}>{children}</RookCephContext.Provider>;
