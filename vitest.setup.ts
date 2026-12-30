@@ -1,30 +1,46 @@
 import '@testing-library/jest-dom/vitest';
 // Headlamp looks up stateless kubeconfigs in IndexedDB before every request.
 import 'fake-indexeddb/auto';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 
+// Real Headlamp tables can take longer than one second under coverage on busy runners.
+configure({ asyncUtilTimeout: 3000 });
+
 // SDK feature detection can run at import time and a watch can open after unmount.
-Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {value: () => null});
+Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { value: () => null });
 class SilentSocket extends EventTarget {
   static OPEN = 1;
   readyState = 0;
   send() {}
-  close() {this.readyState = 3;}
+  close() {
+    this.readyState = 3;
+  }
 }
-Object.defineProperty(globalThis,'WebSocket',{value:SilentSocket,writable:true,configurable:true});
-Object.defineProperty(globalThis,'fetch',{value:(url:string)=> {
-  // Iconify caches fetch at module import. Keep its delayed icon requests offline.
-  if (/^https:\/\/api\.(iconify\.design|simplesvg\.com|unisvg\.com)\//.test(url))
-    return Promise.resolve(new Response(null,{status:404}));
-  throw new Error('Unexpected request outside fakeApi '+url);
-},writable:true,configurable:true});
-beforeEach(()=>{
-  vi.spyOn(console,'error').mockImplementation((...args:unknown[])=>{
-    throw new Error('Unexpected console error: '+args.join(' '));
+Object.defineProperty(globalThis, 'WebSocket', {
+  value: SilentSocket,
+  writable: true,
+  configurable: true,
+});
+Object.defineProperty(globalThis, 'fetch', {
+  value: (url: string) => {
+    // Iconify caches fetch at module import. Keep its delayed icon requests offline.
+    if (/^https:\/\/api\.(iconify\.design|simplesvg\.com|unisvg\.com)\//.test(url))
+      return Promise.resolve(new Response(null, { status: 404 }));
+    throw new Error('Unexpected request outside fakeApi ' + url);
+  },
+  writable: true,
+  configurable: true,
+});
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    throw new Error('Unexpected console error: ' + args.join(' '));
   });
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 // Node 22+ defines its own `localStorage` global, which shadows jsdom's. Depending on
 // the version it is an object without the Storage methods or undefined, so install a
