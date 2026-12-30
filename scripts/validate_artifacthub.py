@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Check artifacthub-pkg.yml: required fields, and that it agrees with package.json."""
 
+import hashlib
 import json
+import tarfile
+from pathlib import Path
 import re
 import sys
 from datetime import datetime, timezone
@@ -12,7 +15,7 @@ ARCHIVE_URL = "headlamp/plugin/archive-url"
 ARCHIVE_CHECKSUM = "headlamp/plugin/archive-checksum"
 
 
-def validate(pkg: dict, package_json: dict) -> list[str]:
+def validate(pkg: dict, package_json: dict, archive=None) -> list[str]:
     errors = []
 
     for field in ("version", "name", "description", "homeURL", "createdAt", "provider"):
@@ -47,7 +50,42 @@ def validate(pkg: dict, package_json: dict) -> list[str]:
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", checksum):
         errors.append(f"{ARCHIVE_CHECKSUM} must be sha256:<64 hex chars>, got '{checksum}'")
 
+    digest = str(pkg.get("digest", ""))
+    if not re.fullmatch(r"[0-9a-f]{64}", digest) or checksum != f"sha256:{digest}":
+        errors.append("digest must be the archive SHA-256 and match the checksum")
+    for key in ("headlamp/plugin/version-compat", "headlamp/plugin/distro-compat"):
+        if not isinstance(annotations.get(key), str) or not annotations[key].strip():
+            errors.append(f"Missing compatibility annotation: {key}")
+
+    if archive is not None:
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            errors.append("Archive SHA-256 differs from digest")
+        if not archive_url.endswith("/" + archive.name):
+            errors.append("Archive name differs from published URL")
+        errors.extend(check_contents(archive, package_json))
     return errors
+
+
+def check_contents(archive, manifest):
+    """Only the reviewed runtime files may ship. Reject links and duplicate members."""
+    expected = {"main.js": Path("dist/main.js"), "package.json": Path("package.json")}
+    for locale in manifest.get("headlamp", {}).get("i18n", []):
+        path = f"locales/{locale}/translation.json"
+        expected[path] = Path(path)
+    prefix = "headlamp-rook-plugin/"
+    allowed_dirs = {prefix.rstrip("/")}
+    for name in expected:
+        allowed_dirs.update(str(p) for p in Path(prefix + name).parents)
+    with tarfile.open(archive, "r:gz") as bundle:
+        for entry in bundle:
+            if entry.isdir() and entry.name in allowed_dirs:
+                continue
+            path = expected.pop(entry.name[len(prefix):], None)
+            if not entry.isfile() or not entry.name.startswith(prefix) or path is None:
+                return ["Unexpected entry in release archive"]
+            if bundle.extractfile(entry).read() != path.read_bytes():
+                return ["Archive contents do not match the prepared release"]
+    return ["Missing runtime files in release archive"] if expected else []
 
 
 def main() -> int:
@@ -56,7 +94,7 @@ def main() -> int:
     with open("package.json", encoding="utf-8") as f:
         package_json = json.load(f)
 
-    errors = validate(pkg, package_json)
+    errors = validate(pkg, package_json, Path(sys.argv[1]) if len(sys.argv) > 1 else None)
     for error in errors:
         print(f"::error::{error}")
     if not errors:

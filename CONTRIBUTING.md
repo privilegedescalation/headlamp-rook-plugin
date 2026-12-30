@@ -51,21 +51,8 @@ await screen.findByText(/You do not have permission/);
 2. Run the **Release** workflow with the version number. It tests and packages the plugin, tags it, creates the GitHub release and opens a pull request with the new ArtifactHub metadata.
 3. Merge that pull request with a merge commit. ArtifactHub lists the version within about half an hour.
 
-## Agent tooling: stale git push credential
+## Published examples and translations
 
-If `git push`/`fetch` fails with "Password authentication is not supported",
-the shared `credential.helper=store` cache is serving a stale, hourly-expiring
-GitHub App installation token (`ghs_...`). Don't debug the cache — mint a
-fresh token instead:
+Use synthetic fixtures and reserved example domains for all public material. Keep screenshots, API exports, credentials and local environment configuration out of release assets. The release check accepts only the built entry point, package manifest and declared locale files.
 
-1. Re-derive an isolated `GH_CONFIG_DIR` (don't trust an inherited one) and
-   generate a fresh installation token from `GITHUB_APP_ID` /
-   `GITHUB_APP_INSTALLATION_ID` / `GITHUB_APP_PEM`.
-2. Push over an `x-access-token:<fresh-token>@github.com/...` remote URL for
-   that one operation rather than rewriting the shared `~/.git-credentials`
-   file — the store is shared across agents/companies, so leave it alone.
-3. Never print, log, or commit the token value.
-
-## License
-
-By contributing, you agree that your contributions are licensed under Apache-2.0.
+Use the Headlamp translation hook through `useRookTranslation` for labels. Maintain the matching keys in `locales/es/translation.json`. Keep resource names, API responses and identifiers unchanged.

@@ -8,28 +8,7 @@ This document defines the browser-based validation steps for the Rook-Ceph Headl
 - A Rook-Ceph cluster is accessible (or test data is stubbed).
 - You are logged in to Headlamp and can see the sidebar.
 
-### Authenticating to headlamp-uat (PRI-2006)
-
-`headlamp-uat` requires authentication (it is OIDC-fronted via Authentik, but
-also accepts a direct bearer token on the Headlamp login screen). The UAT
-agent must use a dedicated, viewer-scoped credential — never an admin
-credential and never the `paperclip-app` service account.
-
-1. Open the `headlamp-uat` URL.
-2. On the login screen, use the token field (not "Sign in with Authentik").
-3. Paste the token from the agent's injected `HEADLAMP_UAT_TOKEN` env var.
-   Never type, paste, echo, or log this value into a chat transcript, PR
-   comment, issue, or file — env injection only.
-4. You should land on the sidebar once authenticated.
-
-This credential is read-only, scoped to the namespaces and resource kinds the
-rook plugin reads (`rook-ceph` Ceph CRDs/pods, plus cluster-scoped
-StorageClasses/PersistentVolumes/Namespaces). It cannot create, update, or
-delete anything.
-
-Provisioning of this credential (RBAC + ServiceAccount token, sealed via
-GitOps in the infra repo) is tracked separately and is a prerequisite for this
-playbook's steps to be run end-to-end by the UAT agent.
+Sign in with a test viewer using your deployment's approved method. Follow the read-only permissions in the [README](README.md). Use synthetic data for public examples and screenshots. Never include session data, real cluster names, addresses or object identifiers.
 
 ## 1. Top Navigation Bar
 
@@ -105,6 +84,13 @@ For each of **Block Pools**, **Filesystems**, **Object Stores**, **Storage Class
 1. Sign in as a user who may not list `cephclusters`.
 
 **Expected:** the Overview says which resource could not be read. It does not say that Rook is not installed.
+
+## 8. Scope and recovery
+
+- With two clusters containing identically named volumes, switch clusters. Verify the detail, claim and native links all belong to the chosen cluster.
+- Open a pool in a test fixture and simulate a watch update, deletion and replacement. Only the update should appear in the original dialog.
+- Check a stale report, a denied volume list and an unreadable pod namespace. Confirm the remaining data is usable. Use **Reload Rook data** to recover from a dropped watch.
+- Check **Copy endpoint** with a synthetic address. Check Spanish headings on a host with plugin translations enabled.
 
 ## Pass / Fail Criteria
 

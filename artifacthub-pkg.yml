@@ -1,6 +1,7 @@
 version: "1.1.0"
 name: headlamp-rook-plugin
 displayName: Rook Plugin
+logoPath: logo.svg
 createdAt: "2026-12-30T13:28:26Z"
 digest: 008faf6970dd6219a6532af130b1d53ba5fa6d47ca1d5d4ce6501bc9b60eeb7e
 description: Headlamp plugin for Rook-Ceph cluster visibility — CephCluster health, pool status, CSI driver monitoring, and native Headlamp StorageClass/PV integrations.

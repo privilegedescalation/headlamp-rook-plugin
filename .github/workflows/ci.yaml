@@ -23,19 +23,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # This repository is public. Internal hostnames belong in configuration, not in it.
-      - name: Check for cluster-internal hostnames
-        run: |
-          if git grep -nIiE '\.svc\.cluster\.local|[a-z0-9_-]+\.[a-z0-9_-]+\.svc\b' -- . ':!.github/workflows/ci.yaml'; then
-            echo "::error::Found cluster-internal service names (listed above). Use a placeholder."
-            exit 1
-          fi
-
       - name: Install PyYAML
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3 python3-yaml
-
-      - name: Validate artifacthub-pkg.yml
-        run: python3 scripts/validate_artifacthub.py
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -72,20 +61,8 @@ jobs:
           echo "::error::Install failed after 3 attempts."
           exit 1
 
-      - name: Security audit
-        run: pnpm run audit:ci
-
       - name: Build plugin
         run: pnpm run build
 
-      - name: Lint
-        run: pnpm run lint
-
-      - name: Type-check
-        run: pnpm run tsc
-
-      - name: Format check
-        run: pnpm run format:check
-
-      - name: Run tests
-        run: pnpm run test:coverage
+      - name: Verify
+        run: bash scripts/check.sh
