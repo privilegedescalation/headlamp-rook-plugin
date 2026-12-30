@@ -20,7 +20,7 @@ import {
   StorageType,
   storageTypeOf,
 } from '../api/k8s';
-import { RookCephContextValue, useRookCephContext } from '../api/RookCephDataContext';
+import { ResourceName, RookCephContextValue, useRookCephContext } from '../api/RookCephDataContext';
 import ClusterStatusCard from './ClusterStatusCard';
 import DataErrors from './common/DataErrors';
 import { ClaimLink, CustomResourceLink, StorageClassLink } from './common/links';
@@ -38,6 +38,11 @@ function StorageSummary({ context }: { context: RookCephContextValue }) {
   const { blockPools, filesystems, objectStores, storageClasses } = context;
   const { persistentVolumes, persistentVolumeClaims } = context;
 
+  const reported = (source: ResourceName | ResourceName[], value: React.ReactNode) => {
+    const names = Array.isArray(source) ? source : [source];
+    if (context.errors.some(e => names.includes(e.resource))) return 'Unavailable';
+    return context.pending.some(name => names.includes(name)) ? 'Loading…' : value;
+  };
   const types = countBy(storageClasses, sc => storageTypeOf(sc.provisioner));
   const typeSummary = [...types]
     .map(([type, count]) => `${count} ${formatProtocol(type as StorageType)}`)
@@ -54,16 +59,29 @@ function StorageSummary({ context }: { context: RookCephContextValue }) {
         rows={[
           {
             name: 'Storage Classes',
-            value: `${storageClasses.length}${typeSummary && ` (${typeSummary})`}`,
+            value: reported(
+              'storageclasses',
+              `${storageClasses.length}${typeSummary && ` (${typeSummary})`}`
+            ),
           },
-          { name: 'Block Pools', value: String(blockPools.length) },
-          { name: 'Filesystems', value: String(filesystems.length) },
-          { name: 'Object Stores', value: String(objectStores.length) },
-          { name: 'Persistent Volumes', value: String(persistentVolumes.length) },
-          { name: 'Provisioned Capacity', value: formatBytes(capacity) },
+          { name: 'Block Pools', value: reported('cephblockpools', String(blockPools.length)) },
+          { name: 'Filesystems', value: reported('cephfilesystems', String(filesystems.length)) },
+          {
+            name: 'Object Stores',
+            value: reported('cephobjectstores', String(objectStores.length)),
+          },
+          {
+            name: 'Persistent Volumes',
+            value: reported('persistentvolumes', String(persistentVolumes.length)),
+          },
+          {
+            name: 'Provisioned Capacity',
+            value: reported('persistentvolumes', formatBytes(capacity)),
+          },
           {
             name: 'Persistent Volume Claims',
-            value:
+            value: reported(
+              ['persistentvolumeclaims', 'persistentvolumes', 'storageclasses'],
               claimPhases.size === 0
                 ? '0'
                 : [...claimPhases].map(([phase, count]) => (
@@ -72,7 +90,8 @@ function StorageSummary({ context }: { context: RookCephContextValue }) {
                         {count} {phase}
                       </StatusLabel>{' '}
                     </React.Fragment>
-                  )),
+                  ))
+            ),
           },
         ]}
       />
@@ -150,34 +169,20 @@ export default function OverviewPage() {
   const context = useRookCephContext();
   const { cephClusters, clusterInstalled, daemonGroups, loading, errors } = context;
 
-  if (loading) return <Loader title="Loading Rook-Ceph data" />;
-
   const unboundClaims = context.persistentVolumeClaims.filter(p => p.status?.phase !== 'Bound');
 
   return (
     <>
       <SectionHeader title="Rook-Ceph Overview" />
       <DataErrors errors={errors} />
+      {loading && <Loader title="Loading Rook-Ceph data" />}
 
       {clusterInstalled === false && (
-        <SectionBox title="Rook-Ceph Not Detected">
-          <NameValueTable
-            rows={[
-              {
-                name: 'Status',
-                value: <StatusLabel status="warning">No CephCluster found</StatusLabel>,
-              },
-              {
-                name: 'Install',
-                value:
-                  'helm install rook-ceph rook-release/rook-ceph -n rook-ceph --create-namespace',
-              },
-              {
-                name: 'Docs',
-                value: 'https://rook.io/docs/rook/latest/Getting-Started/quickstart/',
-              },
-            ]}
-          />
+        <SectionBox title="No visible CephCluster">
+          <p>No CephCluster found</p>
+          <a href="https://rook.io/docs/rook/latest/Helm-Charts/ceph-cluster-chart/">
+            Ceph cluster setup guide
+          </a>
         </SectionBox>
       )}
 

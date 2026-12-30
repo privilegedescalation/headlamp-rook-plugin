@@ -47,7 +47,7 @@ describe('RookCephDataProvider', () => {
     expect(value.persistentVolumeClaims.map(p => p.metadata.name)).toContain('stuck');
   });
 
-  it('requests all lists at the same time', async () => {
+  it('runs independent lists concurrently and waits for discovery before reading pods', async () => {
     const api = fakeApi(deployment);
     let release = () => {};
     const gate = new Promise<void>(resolve => (release = resolve));
@@ -58,8 +58,10 @@ describe('RookCephDataProvider', () => {
       return response;
     });
     renderPage(<p>page</p>);
-    await waitFor(() => expect(api.requests).toHaveLength(8));
+    await waitFor(() => expect(api.requests).toHaveLength(7));
+    expect(api.requests.some(path => path.endsWith('/pods'))).toBe(false);
     await act(async () => release());
+    await waitFor(() => expect(api.requests).toContain('/api/v1/namespaces/rook-ceph/pods'));
   });
 
   it('treats a missing CRD as "not installed" rather than an error', async () => {

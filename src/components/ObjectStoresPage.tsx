@@ -21,6 +21,27 @@ const COLUMNS: RookTableColumn<CephObjectStore>[] = [
   ageColumn(),
 ];
 
+function Endpoint({ url }: { url: string }) {
+  const [message, setMessage] = React.useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage('Copied');
+    } catch {
+      setMessage('Copy failed. Select the address to copy it manually.');
+    }
+  }
+  return (
+    <div>
+      <code>{url}</code>{' '}
+      <button type="button" aria-label={`Copy endpoint ${url}`} onClick={copy}>
+        Copy
+      </button>{' '}
+      <span role="status">{message}</span>
+    </div>
+  );
+}
+
 function ObjectStoreDetails({ store }: { store: CephObjectStore }) {
   const { spec, status, metadata } = store;
   const endpoints = [...(status?.endpoints?.secure ?? []), ...(status?.endpoints?.insecure ?? [])];
@@ -46,7 +67,7 @@ function ObjectStoreDetails({ store }: { store: CephObjectStore }) {
             { name: 'Instances', value: String(spec?.gateway?.instances ?? '—') },
             {
               name: 'Endpoints',
-              value: endpoints.map(url => <div key={url}>{url}</div>),
+              value: [...new Set(endpoints)].map(url => <Endpoint key={url} url={url} />),
               hide: endpoints.length === 0,
             },
           ]}

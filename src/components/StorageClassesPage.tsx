@@ -31,7 +31,13 @@ export function countVolumesByClass(volumes: RookCephPersistentVolume[]): Map<st
   return counts;
 }
 
-function StorageClassDetails({ sc, volumes }: { sc: RookCephStorageClass; volumes?: VolumeCount }) {
+function StorageClassDetails({
+  sc,
+  volumes,
+}: {
+  sc: RookCephStorageClass;
+  volumes?: VolumeCount | null;
+}) {
   return (
     <>
       <SectionBox title="Storage Class">
@@ -46,7 +52,13 @@ function StorageClassDetails({ sc, volumes }: { sc: RookCephStorageClass; volume
               name: 'Volume Expansion',
               value: sc.allowVolumeExpansion ? 'Allowed' : 'Not allowed',
             },
-            { name: 'Volumes', value: `${volumes?.total ?? 0} (${volumes?.bound ?? 0} bound)` },
+            {
+              name: 'Volumes',
+              value:
+                volumes === null
+                  ? 'Unavailable'
+                  : `${volumes?.total ?? 0} (${volumes?.bound ?? 0} bound)`,
+            },
             { name: 'Age', value: formatAge(sc.metadata.creationTimestamp) },
           ]}
         />
@@ -57,7 +69,9 @@ function StorageClassDetails({ sc, volumes }: { sc: RookCephStorageClass; volume
 }
 
 export default function StorageClassesPage() {
-  const { storageClasses, persistentVolumes } = useRookCephContext();
+  const { storageClasses, persistentVolumes, errors, pending } = useRookCephContext();
+  const unavailable =
+    pending.includes('persistentvolumes') || errors.some(e => e.resource === 'persistentvolumes');
   const volumeCounts = useMemo(() => countVolumesByClass(persistentVolumes), [persistentVolumes]);
   const columns = useMemo<RookTableColumn<RookCephStorageClass>[]>(
     () => [
@@ -66,10 +80,13 @@ export default function StorageClassesPage() {
       { label: 'Pool', value: sc => backingStore(sc.parameters) ?? '—' },
       { label: 'Reclaim', value: sc => sc.reclaimPolicy ?? '—' },
       { label: 'Expansion', value: sc => (sc.allowVolumeExpansion ? 'Yes' : 'No') },
-      { label: 'Volumes', value: sc => volumeCounts.get(sc.metadata.name)?.total ?? 0 },
+      {
+        label: 'Volumes',
+        value: sc => (unavailable ? 'Unavailable' : volumeCounts.get(sc.metadata.name)?.total ?? 0),
+      },
       ageColumn(),
     ],
-    [volumeCounts]
+    [volumeCounts, unavailable]
   );
   return (
     <ResourceListPage
@@ -79,7 +96,10 @@ export default function StorageClassesPage() {
       emptyMessage="No StorageClasses with a Rook-Ceph provisioner found."
       columns={columns}
       renderDetails={sc => (
-        <StorageClassDetails sc={sc} volumes={volumeCounts.get(sc.metadata.name)} />
+        <StorageClassDetails
+          sc={sc}
+          volumes={unavailable ? null : volumeCounts.get(sc.metadata.name)}
+        />
       )}
     />
   );

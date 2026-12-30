@@ -8,6 +8,10 @@ import ResourceListPage from './common/ResourceListPage';
 import { ageColumn, RookTableColumn } from './common/RookTable';
 import { PhaseLabel } from './common/StatusText';
 
+function standby(f: CephFilesystem) {
+  const active = f.spec?.metadataServer?.activeStandby;
+  return active === undefined ? '—' : active ? 'Active' : 'Passive';
+}
 const COLUMNS: RookTableColumn<CephFilesystem>[] = [
   { label: 'Namespace', value: f => f.metadata.namespace ?? '—' },
   {
@@ -16,7 +20,7 @@ const COLUMNS: RookTableColumn<CephFilesystem>[] = [
     render: f => <PhaseLabel phase={f.status?.phase} />,
   },
   { label: 'Active MDS', value: f => f.spec?.metadataServer?.activeCount ?? '—' },
-  { label: 'Standby', value: f => (f.spec?.metadataServer?.activeStandby ? 'Active' : 'None') },
+  { label: 'Standby mode', value: standby },
   { label: 'Data Pools', value: f => f.spec?.dataPools?.length ?? 0 },
   ageColumn(),
 ];
@@ -35,7 +39,7 @@ function FilesystemDetails({ filesystem }: { filesystem: CephFilesystem }) {
             { name: 'Namespace', value: metadata.namespace ?? '—' },
             { name: 'Phase', value: <PhaseLabel phase={status?.phase} /> },
             { name: 'Active MDS', value: String(spec?.metadataServer?.activeCount ?? '—') },
-            { name: 'Standby', value: spec?.metadataServer?.activeStandby ? 'Active' : 'None' },
+            { name: 'Standby mode', value: standby(filesystem) },
             { name: 'Age', value: formatAge(metadata.creationTimestamp) },
           ]}
         />

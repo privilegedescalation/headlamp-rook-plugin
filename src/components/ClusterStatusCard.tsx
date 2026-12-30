@@ -4,7 +4,7 @@ import {
   SectionBox,
   StatusLabel,
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
-import React from 'react';
+import React, { useEffect, useReducer } from 'react';
 import { CephCluster, formatAge, formatBytes, isExternalCluster, Status } from '../api/k8s';
 import { CustomResourceLink } from './common/links';
 import { HealthLabel, PhaseLabel } from './common/StatusText';
@@ -72,6 +72,53 @@ function HealthChecks({ cluster }: { cluster: CephCluster }) {
   );
 }
 
+// Rook accepts compound Go durations such as 1h30m. Subsecond intervals
+// always fall below the five-minute floor.
+function checkInterval(value = '') {
+  let seconds = 0;
+  const units = { h: 3600, m: 60, s: 1 };
+  for (const match of value.matchAll(/(\d+(?:\.\d+)?)(h|m(?!s)|s)/g)) {
+    seconds += Number(match[1]) * units[match[2] as keyof typeof units];
+  }
+  return seconds * 1000;
+}
+
+function ReportTime({ cluster }: { cluster: CephCluster }) {
+  const checked = cluster.status?.ceph?.lastChecked;
+  const when = Date.parse(checked ?? '');
+  const config = cluster.spec?.healthCheck?.daemonHealth?.status;
+  const [, tick] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => {
+    if (!Number.isFinite(when)) return;
+    const timer = window.setInterval(tick, 15000);
+    return () => window.clearInterval(timer);
+  }, [when]);
+  const stale = Date.now() - when > Math.max(300000, 3 * checkInterval(config?.interval));
+  const reason = config?.disabled
+    ? 'Status checks disabled'
+    : !Number.isFinite(when)
+    ? 'Report time unknown'
+    : stale
+    ? 'Stale report'
+    : '';
+  return (
+    <>
+      {Number.isFinite(when) && (
+        <time dateTime={checked} title={checked}>
+          {formatAge(checked)} ago
+        </time>
+      )}
+      {reason && (
+        <>
+          {' '}
+          <StatusLabel status="warning">{reason}</StatusLabel> Health and capacity reflect the last
+          report.
+        </>
+      )}
+    </>
+  );
+}
+
 /** Health, version and capacity of one CephCluster. */
 export default function ClusterStatusCard({ cluster }: { cluster: CephCluster }) {
   const { metadata, status } = cluster;
@@ -85,8 +132,7 @@ export default function ClusterStatusCard({ cluster }: { cluster: CephCluster })
             { name: 'Health', value: <HealthLabel health={status?.ceph?.health} /> },
             {
               name: 'Health Last Checked',
-              value: `${formatAge(status?.ceph?.lastChecked)} ago`,
-              hide: !status?.ceph?.lastChecked,
+              value: <ReportTime cluster={cluster} />,
             },
             { name: 'Phase', value: <PhaseLabel phase={status?.phase} /> },
             { name: 'Message', value: status?.message, hide: !status?.message },

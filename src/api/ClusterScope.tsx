@@ -39,6 +39,13 @@ export function ClusterScope({ children }: React.PropsWithChildren) {
   const cluster = selected.includes(choice) ? choice : selected[0] || current || undefined;
   return (
     <>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        title="Reload this page to reconnect watches"
+      >
+        Reload Rook data
+      </button>{' '}
       {selected.length > 1 && (
         <label>
           Kubernetes cluster{' '}

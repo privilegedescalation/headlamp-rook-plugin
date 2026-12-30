@@ -189,6 +189,11 @@ export function deploymentDaemons(
   const shared = groupDaemons(pods, incomplete ? new Set() : expectedDaemons(resources)).filter(
     group => sharedRole(group.id)
   );
+  // Without a provisioner prefix the operator may run in a different namespace.
+  for (const group of shared) {
+    if (group.id === 'operator' && !group.pods.length && !resources.storageClasses.length)
+      group.summary = 'Operator namespace unknown';
+  }
   const local: DaemonGroup[] = [];
   for (const namespace of scopes) {
     const here = (item: Pick<RookCephPod, 'metadata'>) =>

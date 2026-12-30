@@ -15,30 +15,35 @@ const CEPH = '/apis/ceph.rook.io/v1';
 const PAGES = [
   {
     Page: BlockPoolsPage,
+    scope: 'pools' as const,
     title: 'Block Pools (2)',
     path: `${CEPH}/cephblockpools`,
     item: 'ec-pool',
   },
   {
     Page: FilesystemsPage,
+    scope: 'filesystems' as const,
     title: 'Filesystems (1)',
     path: `${CEPH}/cephfilesystems`,
     item: 'shared-fs',
   },
   {
     Page: ObjectStoresPage,
+    scope: 'stores' as const,
     title: 'Object Stores (1)',
     path: `${CEPH}/cephobjectstores`,
     item: 'objects',
   },
   {
     Page: StorageClassesPage,
+    scope: 'classes' as const,
     title: 'Storage Classes (3)',
     path: '/apis/storage.k8s.io/v1/storageclasses',
     item: 'ceph-block',
   },
   {
     Page: VolumesPage,
+    scope: 'volumes' as const,
     title: 'Persistent Volumes (2)',
     path: '/api/v1/persistentvolumes',
     item: 'static-media',
@@ -47,7 +52,7 @@ const PAGES = [
 
 async function open(Page: React.ComponentType, title: string, failures?: ApiFailures) {
   fakeApi(deployment, failures);
-  renderPage(<Page />);
+  renderPage(<Page />, { scope: PAGES.find(p => p.Page === Page)!.scope });
   await screen.findByRole('heading', { name: title });
 }
 
@@ -76,14 +81,14 @@ describe.each(PAGES)('$title', ({ Page, title, path, item }) => {
 
   it('reports a failed list instead of an empty one', async () => {
     fakeApi(deployment, { [path]: 403 });
-    renderPage(<Page />);
+    renderPage(<Page />, { scope: PAGES.find(p => p.Page === Page)!.scope });
     expect(await screen.findByText(/You do not have permission to list/)).toBeInTheDocument();
     expect(screen.queryByText(/^No .* found\.$/)).not.toBeInTheDocument();
   });
 
   it('says when there is nothing to list', async () => {
     fakeApi({ ...deployment, [path]: [] });
-    renderPage(<Page />);
+    renderPage(<Page />, { scope: PAGES.find(p => p.Page === Page)!.scope });
     expect(await screen.findByText(/^No .* found\.$/)).toBeInTheDocument();
   });
 });
@@ -91,7 +96,7 @@ describe.each(PAGES)('$title', ({ Page, title, path, item }) => {
 describe('details dialog', () => {
   it.each(['light', 'dark'] as const)('is readable in the %s theme', async mode => {
     fakeApi(deployment);
-    renderPage(<BlockPoolsPage />, { mode });
+    renderPage(<BlockPoolsPage />, { mode, scope: 'pools' });
     await userEvent.click(await screen.findByRole('button', { name: 'ec-pool' }));
     const dialog = await screen.findByRole('dialog');
     const { backgroundColor, color } = getComputedStyle(dialog);
@@ -136,7 +141,11 @@ describe('page contents', () => {
     await userEvent.click(screen.getByRole('button', { name: 'objects' }));
     const dialog = await screen.findByRole('dialog');
     expect(rowValue('Data Pool', dialog)).toHaveTextContent('EC 2+1');
-    expect(rowValue('Endpoints', dialog)).toHaveTextContent('http://objects.example.com:80');
+    const copy = screen.getByRole('button', { name: /Copy endpoint/ });
+    userEvent.setup();
+    await userEvent.click(copy);
+    await screen.findByText('Copied');
+    expect(await navigator.clipboard.readText()).toBe('http://objects.example.com:80');
   });
 
   it('lists bucket classes and counts only bound volumes as bound', async () => {

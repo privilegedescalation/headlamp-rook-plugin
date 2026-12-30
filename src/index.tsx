@@ -8,7 +8,7 @@ import {
 } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
 import { ResourceScope } from './api/ClusterScope';
-import { RookCephDataProvider } from './api/RookCephDataContext';
+import { PageScope, RookCephDataProvider } from './api/RookCephDataContext';
 import BlockPoolsPage from './components/BlockPoolsPage';
 import CephPodDetailSection from './components/CephPodDetailSection';
 import FilesystemsPage from './components/FilesystemsPage';
@@ -33,6 +33,7 @@ interface PluginPage {
   title: string;
   path: string;
   icon: string;
+  scope: PageScope;
   Page: React.ComponentType;
 }
 
@@ -45,6 +46,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Overview',
     path: '/rook-ceph',
     icon: 'mdi:view-dashboard',
+    scope: 'overview',
     Page: OverviewPage,
   },
   {
@@ -53,6 +55,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Block Pools',
     path: '/rook-ceph/block-pools',
     icon: 'mdi:database',
+    scope: 'pools',
     Page: BlockPoolsPage,
   },
   {
@@ -61,6 +64,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Filesystems',
     path: '/rook-ceph/filesystems',
     icon: 'mdi:folder-network',
+    scope: 'filesystems',
     Page: FilesystemsPage,
   },
   {
@@ -69,6 +73,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Object Stores',
     path: '/rook-ceph/object-stores',
     icon: 'mdi:bucket',
+    scope: 'stores',
     Page: ObjectStoresPage,
   },
   {
@@ -77,6 +82,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Storage Classes',
     path: '/rook-ceph/storage-classes',
     icon: 'mdi:database-settings',
+    scope: 'classes',
     Page: StorageClassesPage,
   },
   {
@@ -85,6 +91,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Volumes',
     path: '/rook-ceph/volumes',
     icon: 'mdi:harddisk',
+    scope: 'volumes',
     Page: VolumesPage,
   },
   {
@@ -93,6 +100,7 @@ const PAGES: PluginPage[] = [
     title: 'Rook Pods',
     path: '/rook-ceph/pods',
     icon: 'mdi:cube-outline',
+    scope: 'pods',
     Page: PodsPage,
   },
 ];
@@ -105,7 +113,7 @@ registerSidebarEntry({
   icon: 'mdi:database-cog',
 });
 
-for (const { id, label, title, path, icon, Page } of PAGES) {
+for (const { id, label, title, path, icon, scope, Page } of PAGES) {
   registerSidebarEntry({ parent: SIDEBAR_ROOT, name: id, label, url: path, icon });
   registerRoute({
     path,
@@ -113,7 +121,7 @@ for (const { id, label, title, path, icon, Page } of PAGES) {
     name: title,
     exact: true,
     component: () => (
-      <RookCephDataProvider>
+      <RookCephDataProvider scope={scope}>
         <Page />
       </RookCephDataProvider>
     ),

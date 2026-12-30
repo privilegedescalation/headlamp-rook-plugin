@@ -17,7 +17,7 @@ import React from 'react';
 import { Provider } from 'react-redux';
 import { BrowserRouter } from 'react-router-dom';
 import { vi } from 'vitest';
-import { RookCephDataProvider } from '../api/RookCephDataContext';
+import { PageScope, RookCephDataProvider } from '../api/RookCephDataContext';
 import { ApiObjects } from './fixtures';
 
 const CLUSTER = 'test-cluster';
@@ -70,18 +70,6 @@ export function fakeApi(objects: ApiObjects, failures: ApiFailures = {}): FakeAp
       return respond(path, api.objects, failures);
     })
   );
-  // Lists are watched over a WebSocket. This one never delivers anything.
-  vi.stubGlobal(
-    'WebSocket',
-    class {
-      static OPEN = 1;
-      readyState = 0;
-      addEventListener() {}
-      removeEventListener() {}
-      send() {}
-      close() {}
-    }
-  );
   return api;
 }
 
@@ -93,20 +81,28 @@ interface RenderOptions {
 export function renderInHeadlamp(ui: React.ReactElement, { mode = 'dark' }: RenderOptions = {}) {
   window.history.replaceState(null, '', `/c/${CLUSTER}/rook-ceph`);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <Provider store={store}>
-      <ThemeProvider theme={createMuiTheme(mode === 'dark' ? darkTheme : lightTheme)}>
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>{ui}</BrowserRouter>
-        </QueryClientProvider>
-      </ThemeProvider>
-    </Provider>
-  );
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <Provider store={store}>
+        <ThemeProvider theme={createMuiTheme(mode === 'dark' ? darkTheme : lightTheme)}>
+          <QueryClientProvider client={queryClient}>
+            <BrowserRouter>{children}</BrowserRouter>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </Provider>
+    ),
+  });
 }
 
 /** Renders a plugin page, which reads its data from the shared provider. */
-export function renderPage(page: React.ReactElement, options?: RenderOptions) {
-  return renderInHeadlamp(<RookCephDataProvider>{page}</RookCephDataProvider>, options);
+export function renderPage(
+  page: React.ReactElement,
+  options?: RenderOptions & { scope?: PageScope }
+) {
+  return renderInHeadlamp(
+    <RookCephDataProvider scope={options?.scope}>{page}</RookCephDataProvider>,
+    options
+  );
 }
 
 /** The value shown next to a name in one of Headlamp's name/value tables. */

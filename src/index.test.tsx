@@ -33,11 +33,20 @@ describe('plugin registration', () => {
     }
   });
 
-  it('renders each page with its data', async () => {
-    fakeApi(deployment);
-    const Volumes = registered.routes.find(r => r.path.endsWith('/volumes'))!.component;
-    renderInHeadlamp(<>{Volumes() as React.ReactNode}</>);
-    expect(await screen.findByText('Persistent Volumes (2)')).toBeInTheDocument();
+  it.each([
+    ['', 'Daemon Health', 8],
+    ['/volumes', 'Persistent Volumes (2)', 1],
+    ['/block-pools', 'Block Pools (2)', 1],
+    ['/filesystems', 'Filesystems (1)', 1],
+    ['/object-stores', 'Object Stores (1)', 1],
+    ['/storage-classes', 'Storage Classes (3)', 2],
+    ['/pods', 'rook-ceph-mon-a', 5],
+  ] as const)('loads just the required lists on /rook-ceph%s', async (suffix, heading, count) => {
+    const api = fakeApi(deployment);
+    const Page = registered.routes.find(r => r.path === '/rook-ceph' + suffix)!.component;
+    renderInHeadlamp(<>{Page() as React.ReactNode}</>);
+    expect(await screen.findByText(heading)).toBeInTheDocument();
+    expect(api.requests).toHaveLength(count);
   });
 
   it('adds a section to the pages it knows and to no others', () => {
