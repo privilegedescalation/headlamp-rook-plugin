@@ -24,6 +24,7 @@ import PVCDetailSection from './components/PVCDetailSection';
 import PVDetailSection from './components/PVDetailSection';
 import StorageClassesPage from './components/StorageClassesPage';
 import VolumesPage from './components/VolumesPage';
+import { RookLanguage } from './i18n';
 
 interface PluginPage {
   /** Identifies the sidebar entry. */
@@ -121,9 +122,11 @@ for (const { id, label, title, path, icon, scope, Page } of PAGES) {
     name: title,
     exact: true,
     component: () => (
-      <RookCephDataProvider scope={scope}>
-        <Page />
-      </RookCephDataProvider>
+      <RookLanguage>
+        <RookCephDataProvider scope={scope}>
+          <Page />
+        </RookCephDataProvider>
+      </RookLanguage>
     ),
   });
 }

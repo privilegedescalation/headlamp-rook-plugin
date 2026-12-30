@@ -13,6 +13,7 @@ import {
   RookCephPod,
   unwrapKubeObject,
 } from '../api/k8s';
+import { useRookTranslation } from '../i18n';
 import { NodeLink } from './common/links';
 
 function describeState(state: ContainerStatus['state']): string {
@@ -27,25 +28,26 @@ function describeState(state: ContainerStatus['state']): string {
 
 /** Added to Headlamp's Pod page for pods that run a Rook-Ceph daemon. */
 export default function CephPodDetailSection({ resource }: { resource: unknown }) {
+  const t = useRookTranslation();
   const pod = unwrapKubeObject(resource) as RookCephPod;
   const roleId = getDaemonRole(pod.metadata.labels);
   if (!roleId) return null;
 
   const finished = pod.status?.phase === 'Succeeded';
   return (
-    <SectionBox title="Rook-Ceph Daemon Info">
+    <SectionBox title={t('Rook-Ceph Daemon Info')}>
       <NameValueTable
         rows={[
-          { name: 'Role', value: daemonRole(roleId).label },
+          { name: t('Role'), value: daemonRole(roleId).label },
           {
-            name: 'Phase',
+            name: t('Phase'),
             value: (
               <StatusLabel status={podStatus(pod)}>{pod.status?.phase ?? 'Unknown'}</StatusLabel>
             ),
           },
-          { name: 'Node', value: <NodeLink name={pod.spec?.nodeName} /> },
-          { name: 'Restarts', value: String(getPodRestarts(pod)) },
-          { name: 'Age', value: formatAge(pod.metadata.creationTimestamp) },
+          { name: t('Node'), value: <NodeLink name={pod.spec?.nodeName} /> },
+          { name: t('Restarts'), value: String(getPodRestarts(pod)) },
+          { name: t('Age'), value: formatAge(pod.metadata.creationTimestamp) },
           ...(pod.status?.containerStatuses ?? []).map(container => ({
             name: `Container: ${container.name}`,
             value: (

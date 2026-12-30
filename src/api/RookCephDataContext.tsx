@@ -204,7 +204,7 @@ function ReadPods({ lists, names, children }: ReadProps) {
     lists.cephclusters?.items as CephCluster[],
     lists.storageclasses?.items.filter(isRookCephStorageClass) ?? []
   );
-  const allowed = K8s.cluster.getAllowedNamespaces?.(cluster) ?? [];
+  const allowed = K8s.cluster?.getAllowedNamespaces?.(cluster) ?? [];
   const namespaces = requested.filter(ns => !allowed.length || allowed.includes(ns));
   const excluded: ResourceError[] = requested
     .filter(ns => !namespaces.includes(ns))

@@ -167,3 +167,29 @@ it('#144 ages a quiet report using the configured interval and updates on a fres
     vi.useRealTimers();
   }
 });
+
+it('#152 distinguishes mixed preparation results', () => {
+  const prepare = (phase: string) => pod(phase, { app: 'rook-ceph-osd-prepare' }, { phase });
+  const result = (phase: string) =>
+    groupDaemons([prepare('Succeeded'), prepare(phase)], new Set())[0];
+  expect(result('Running')).toMatchObject({ status: 'warning', summary: '1/2 completed' });
+  expect(result('Failed').status).toBe('error');
+  expect(result('Succeeded').status).toBe('success');
+});
+it('#148 a delayed claim list does not block health', async () => {
+  fakeApi(deployment);
+  const request = globalThis.fetch;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  vi.stubGlobal('fetch', async (input: string) => {
+    if (String(input).includes(claims)) await gate;
+    return request(input);
+  });
+  renderPage(<OverviewPage />);
+  await screen.findByText('Daemon Health');
+  expect(rowValue('Persistent Volume Claims')).toHaveTextContent('Loading');
+  await act(async () => release());
+  await waitFor(() => expect(rowValue('Persistent Volume Claims')).toHaveTextContent('2 Bound'));
+});

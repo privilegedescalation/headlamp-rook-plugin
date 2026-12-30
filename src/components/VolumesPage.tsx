@@ -8,6 +8,7 @@ import {
   RookCephPersistentVolume,
 } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import { ClaimLink, PersistentVolumeLink } from './common/links';
 import ResourceListPage from './common/ResourceListPage';
 import { ageColumn, RookTableColumn } from './common/RookTable';
@@ -38,22 +39,23 @@ const COLUMNS: RookTableColumn<RookCephPersistentVolume>[] = [
 ];
 
 function PersistentVolumeDetails({ pv }: { pv: RookCephPersistentVolume }) {
+  const t = useRookTranslation();
   return (
     <>
-      <SectionBox title="Persistent Volume">
+      <SectionBox title={t('Persistent Volume')}>
         <NameValueTable
           rows={[
-            { name: 'Name', value: <PersistentVolumeLink name={pv.metadata.name} /> },
-            { name: 'Phase', value: <PhaseLabel phase={pv.status?.phase} /> },
-            { name: 'Capacity', value: pv.spec.capacity?.storage ?? '—' },
-            { name: 'Access Modes', value: formatAccessModes(pv.spec.accessModes) },
-            { name: 'Reclaim Policy', value: pv.spec.persistentVolumeReclaimPolicy ?? '—' },
-            { name: 'Claim', value: <ClaimLink claim={pv.spec.claimRef} /> },
-            { name: 'Age', value: formatAge(pv.metadata.creationTimestamp) },
+            { name: t('Name'), value: <PersistentVolumeLink name={pv.metadata.name} /> },
+            { name: t('Phase'), value: <PhaseLabel phase={pv.status?.phase} /> },
+            { name: t('Capacity'), value: pv.spec.capacity?.storage ?? '—' },
+            { name: t('Access Modes'), value: formatAccessModes(pv.spec.accessModes) },
+            { name: t('Reclaim Policy'), value: pv.spec.persistentVolumeReclaimPolicy ?? '—' },
+            { name: t('Claim'), value: <ClaimLink claim={pv.spec.claimRef} /> },
+            { name: t('Age'), value: formatAge(pv.metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>
-      <SectionBox title="Ceph Volume">
+      <SectionBox title={t('Ceph Volume')}>
         <VolumeDetails spec={pv.spec} />
       </SectionBox>
     </>

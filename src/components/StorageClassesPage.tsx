@@ -9,6 +9,7 @@ import {
   storageTypeOf,
 } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import InfoSection from './common/InfoSection';
 import { StorageClassLink } from './common/links';
 import ResourceListPage from './common/ResourceListPage';
@@ -38,32 +39,33 @@ function StorageClassDetails({
   sc: RookCephStorageClass;
   volumes?: VolumeCount | null;
 }) {
+  const t = useRookTranslation();
   return (
     <>
-      <SectionBox title="Storage Class">
+      <SectionBox title={t('Storage Class')}>
         <NameValueTable
           rows={[
-            { name: 'Name', value: <StorageClassLink name={sc.metadata.name} /> },
-            { name: 'Type', value: formatStorageType(storageTypeOf(sc.provisioner)) },
-            { name: 'Provisioner', value: sc.provisioner },
-            { name: 'Reclaim Policy', value: sc.reclaimPolicy ?? '—' },
-            { name: 'Volume Binding Mode', value: sc.volumeBindingMode ?? '—' },
+            { name: t('Name'), value: <StorageClassLink name={sc.metadata.name} /> },
+            { name: t('Type'), value: formatStorageType(storageTypeOf(sc.provisioner)) },
+            { name: t('Provisioner'), value: sc.provisioner },
+            { name: t('Reclaim Policy'), value: sc.reclaimPolicy ?? '—' },
+            { name: t('Volume Binding Mode'), value: sc.volumeBindingMode ?? '—' },
             {
-              name: 'Volume Expansion',
+              name: t('Volume Expansion'),
               value: sc.allowVolumeExpansion ? 'Allowed' : 'Not allowed',
             },
             {
-              name: 'Volumes',
+              name: t('Volumes'),
               value:
                 volumes === null
                   ? 'Unavailable'
                   : `${volumes?.total ?? 0} (${volumes?.bound ?? 0} bound)`,
             },
-            { name: 'Age', value: formatAge(sc.metadata.creationTimestamp) },
+            { name: t('Age'), value: formatAge(sc.metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>
-      <InfoSection title="Parameters" info={sc.parameters} />
+      <InfoSection title={t('Parameters')} info={sc.parameters} />
     </>
   );
 }

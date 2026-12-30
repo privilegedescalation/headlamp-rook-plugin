@@ -1,5 +1,7 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import { ActionButton } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React, { createContext, useContext, useState } from 'react';
+import { RookLanguage, useRookTranslation } from '../i18n';
 
 const Context = createContext<string | undefined>(undefined);
 export const useSourceCluster = () => useContext(Context);
@@ -21,7 +23,7 @@ export function ResourceScope({
   const cluster = sourceCluster(resource);
   return (
     <Context.Provider key={cluster} value={cluster}>
-      {children}
+      <RookLanguage>{children}</RookLanguage>
     </Context.Provider>
   );
 }
@@ -33,22 +35,22 @@ const useSelection =
   (() => []);
 
 export function ClusterScope({ children }: React.PropsWithChildren) {
+  const t = useRookTranslation();
   const selected = useSelection();
   const current = K8s.useCluster();
   const [choice, setChoice] = useState('');
   const cluster = selected.includes(choice) ? choice : selected[0] || current || undefined;
   return (
     <>
-      <button
-        type="button"
+      <ActionButton
+        icon="mdi:refresh"
+        description={t('Reload Rook data')}
+        longDescription={t('Reload this page to reconnect watches')}
         onClick={() => window.location.reload()}
-        title="Reload this page to reconnect watches"
-      >
-        Reload Rook data
-      </button>{' '}
+      />{' '}
       {selected.length > 1 && (
         <label>
-          Kubernetes cluster{' '}
+          {t('Kubernetes cluster')}{' '}
           <select value={cluster} onChange={event => setChoice(event.target.value)}>
             {selected.map(name => (
               <option key={name} value={name}>

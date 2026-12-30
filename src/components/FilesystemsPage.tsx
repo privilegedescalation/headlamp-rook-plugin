@@ -2,6 +2,7 @@ import { NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonC
 import React from 'react';
 import { CephFilesystem, formatAge, formatRedundancy } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import InfoSection from './common/InfoSection';
 import { CustomResourceLink } from './common/links';
 import ResourceListPage from './common/ResourceListPage';
@@ -26,28 +27,29 @@ const COLUMNS: RookTableColumn<CephFilesystem>[] = [
 ];
 
 function FilesystemDetails({ filesystem }: { filesystem: CephFilesystem }) {
+  const t = useRookTranslation();
   const { spec, status, metadata } = filesystem;
   return (
     <>
-      <SectionBox title="Filesystem">
+      <SectionBox title={t('Filesystem')}>
         <NameValueTable
           rows={[
             {
-              name: 'Name',
+              name: t('Name'),
               value: <CustomResourceLink plural="cephfilesystems" item={filesystem} />,
             },
-            { name: 'Namespace', value: metadata.namespace ?? '—' },
-            { name: 'Phase', value: <PhaseLabel phase={status?.phase} /> },
-            { name: 'Active MDS', value: String(spec?.metadataServer?.activeCount ?? '—') },
-            { name: 'Standby mode', value: standby(filesystem) },
-            { name: 'Age', value: formatAge(metadata.creationTimestamp) },
+            { name: t('Namespace'), value: metadata.namespace ?? '—' },
+            { name: t('Phase'), value: <PhaseLabel phase={status?.phase} /> },
+            { name: t('Active MDS'), value: String(spec?.metadataServer?.activeCount ?? '—') },
+            { name: t('Standby mode'), value: standby(filesystem) },
+            { name: t('Age'), value: formatAge(metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>
-      <SectionBox title="Pools">
+      <SectionBox title={t('Pools')}>
         <NameValueTable
           rows={[
-            { name: 'Metadata', value: formatRedundancy(spec?.metadataPool) },
+            { name: t('Metadata'), value: formatRedundancy(spec?.metadataPool) },
             ...(spec?.dataPools ?? []).map((pool, i) => ({
               name: `Data: ${pool.name ?? i}`,
               value: formatRedundancy(pool),
@@ -55,7 +57,7 @@ function FilesystemDetails({ filesystem }: { filesystem: CephFilesystem }) {
           ]}
         />
       </SectionBox>
-      <InfoSection title="Status Info" info={status?.info} />
+      <InfoSection title={t('Status Info')} info={status?.info} />
     </>
   );
 }

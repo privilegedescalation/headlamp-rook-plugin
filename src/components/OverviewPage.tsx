@@ -21,6 +21,7 @@ import {
   storageTypeOf,
 } from '../api/k8s';
 import { ResourceName, RookCephContextValue, useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import ClusterStatusCard from './ClusterStatusCard';
 import DataErrors from './common/DataErrors';
 import { ClaimLink, CustomResourceLink, StorageClassLink } from './common/links';
@@ -35,13 +36,14 @@ export function countBy<T>(items: T[], key: (item: T) => string): Map<string, nu
 }
 
 function StorageSummary({ context }: { context: RookCephContextValue }) {
+  const t = useRookTranslation();
   const { blockPools, filesystems, objectStores, storageClasses } = context;
   const { persistentVolumes, persistentVolumeClaims } = context;
 
   const reported = (source: ResourceName | ResourceName[], value: React.ReactNode) => {
     const names = Array.isArray(source) ? source : [source];
-    if (context.errors.some(e => names.includes(e.resource))) return 'Unavailable';
-    return context.pending.some(name => names.includes(name)) ? 'Loading…' : value;
+    if (context.errors.some(e => names.includes(e.resource))) return t('Unavailable');
+    return context.pending.some(name => names.includes(name)) ? t('Loading…') : value;
   };
   const types = countBy(storageClasses, sc => storageTypeOf(sc.provisioner));
   const typeSummary = [...types]
@@ -54,32 +56,35 @@ function StorageSummary({ context }: { context: RookCephContextValue }) {
   const claimPhases = countBy(persistentVolumeClaims, pvc => pvc.status?.phase ?? 'Unknown');
 
   return (
-    <SectionBox title="Storage Summary">
+    <SectionBox title={t('Storage Summary')}>
       <NameValueTable
         rows={[
           {
-            name: 'Storage Classes',
+            name: t('Storage Classes'),
             value: reported(
               'storageclasses',
               `${storageClasses.length}${typeSummary && ` (${typeSummary})`}`
             ),
           },
-          { name: 'Block Pools', value: reported('cephblockpools', String(blockPools.length)) },
-          { name: 'Filesystems', value: reported('cephfilesystems', String(filesystems.length)) },
+          { name: t('Block Pools'), value: reported('cephblockpools', String(blockPools.length)) },
           {
-            name: 'Object Stores',
+            name: t('Filesystems'),
+            value: reported('cephfilesystems', String(filesystems.length)),
+          },
+          {
+            name: t('Object Stores'),
             value: reported('cephobjectstores', String(objectStores.length)),
           },
           {
-            name: 'Persistent Volumes',
+            name: t('Persistent Volumes'),
             value: reported('persistentvolumes', String(persistentVolumes.length)),
           },
           {
-            name: 'Provisioned Capacity',
+            name: t('Provisioned Capacity'),
             value: reported('persistentvolumes', formatBytes(capacity)),
           },
           {
-            name: 'Persistent Volume Claims',
+            name: t('Persistent Volume Claims'),
             value: reported(
               ['persistentvolumeclaims', 'persistentvolumes', 'storageclasses'],
               claimPhases.size === 0
@@ -166,6 +171,7 @@ const OBJECT_STORE_COLUMNS: RookTableColumn<CephObjectStore>[] = [
 ];
 
 export default function OverviewPage() {
+  const t = useRookTranslation();
   const context = useRookCephContext();
   const { cephClusters, clusterInstalled, daemonGroups, loading, errors } = context;
 
@@ -173,15 +179,15 @@ export default function OverviewPage() {
 
   return (
     <>
-      <SectionHeader title="Rook-Ceph Overview" />
+      <SectionHeader title={t('Rook-Ceph Overview')} />
       <DataErrors errors={errors} />
-      {loading && <Loader title="Loading Rook-Ceph data" />}
+      {loading && <Loader title={t('Loading Rook-Ceph data')} />}
 
       {clusterInstalled === false && (
-        <SectionBox title="No visible CephCluster">
-          <p>No CephCluster found</p>
+        <SectionBox title={t('No visible CephCluster')}>
+          <p>{t('No CephCluster found')}</p>
           <a href="https://rook.io/docs/rook/latest/Helm-Charts/ceph-cluster-chart/">
-            Ceph cluster setup guide
+            {t('Ceph cluster setup guide')}
           </a>
         </SectionBox>
       )}
@@ -191,13 +197,13 @@ export default function OverviewPage() {
       ))}
 
       {unboundClaims.length > 0 && (
-        <SectionBox title="Attention: Claims Not Bound">
+        <SectionBox title={t('Attention: Claims Not Bound')}>
           <CompactTable columns={CLAIM_COLUMNS} data={unboundClaims} />
         </SectionBox>
       )}
 
       {daemonGroups.length > 0 && (
-        <SectionBox title="Daemon Health">
+        <SectionBox title={t('Daemon Health')}>
           <NameValueTable
             rows={daemonGroups.map(({ title, status, summary }) => ({
               name: title,
@@ -210,17 +216,17 @@ export default function OverviewPage() {
       {clusterInstalled !== false && <StorageSummary context={context} />}
 
       {context.blockPools.length > 0 && (
-        <SectionBox title="Block Pools">
+        <SectionBox title={t('Block Pools')}>
           <CompactTable columns={POOL_COLUMNS} data={context.blockPools} />
         </SectionBox>
       )}
       {context.filesystems.length > 0 && (
-        <SectionBox title="Filesystems">
+        <SectionBox title={t('Filesystems')}>
           <CompactTable columns={FILESYSTEM_COLUMNS} data={context.filesystems} />
         </SectionBox>
       )}
       {context.objectStores.length > 0 && (
-        <SectionBox title="Object Stores">
+        <SectionBox title={t('Object Stores')}>
           <CompactTable columns={OBJECT_STORE_COLUMNS} data={context.objectStores} />
         </SectionBox>
       )}

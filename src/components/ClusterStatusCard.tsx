@@ -6,6 +6,7 @@ import {
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React, { useEffect, useReducer } from 'react';
 import { CephCluster, formatAge, formatBytes, isExternalCluster, Status } from '../api/k8s';
+import { useRookTranslation } from '../i18n';
 import { CustomResourceLink } from './common/links';
 import { HealthLabel, PhaseLabel } from './common/StatusText';
 
@@ -15,6 +16,7 @@ const NEARLY_FULL_PERCENT = 80;
 const NEARLY_FULL_COLOR = '#d32f2f';
 
 function CapacitySection({ cluster }: { cluster: CephCluster }) {
+  const t = useRookTranslation();
   const {
     bytesTotal = 0,
     bytesUsed = 0,
@@ -23,13 +25,13 @@ function CapacitySection({ cluster }: { cluster: CephCluster }) {
   if (bytesTotal <= 0) return null;
   const usedPercent = Math.round((bytesUsed / bytesTotal) * 100);
   return (
-    <SectionBox title="Capacity">
+    <SectionBox title={t('Capacity')}>
       {/* One segment only: the bar draws a full-width background per segment, so a second
           one would hide the first. The background already stands for the free space. */}
       <PercentageBar
         data={[
           {
-            name: 'Used',
+            name: t('Used'),
             value: bytesUsed,
             ...(usedPercent > NEARLY_FULL_PERCENT && { fill: NEARLY_FULL_COLOR }),
           },
@@ -38,9 +40,9 @@ function CapacitySection({ cluster }: { cluster: CephCluster }) {
       />
       <NameValueTable
         rows={[
-          { name: 'Used', value: `${formatBytes(bytesUsed)} (${usedPercent}%)` },
-          { name: 'Available', value: formatBytes(bytesAvailable) },
-          { name: 'Total', value: formatBytes(bytesTotal) },
+          { name: t('Used'), value: `${formatBytes(bytesUsed)} (${usedPercent}%)` },
+          { name: t('Available'), value: formatBytes(bytesAvailable) },
+          { name: t('Total'), value: formatBytes(bytesTotal) },
         ]}
       />
     </SectionBox>
@@ -53,10 +55,11 @@ function severityStatus(severity: string | undefined): Status {
 
 /** The checks behind a HEALTH_WARN or HEALTH_ERR, as reported by Ceph. */
 function HealthChecks({ cluster }: { cluster: CephCluster }) {
+  const t = useRookTranslation();
   const checks = Object.entries(cluster.status?.ceph?.details ?? {});
   if (checks.length === 0) return null;
   return (
-    <SectionBox title="Health Checks">
+    <SectionBox title={t('Health Checks')}>
       <NameValueTable
         rows={checks.map(([code, { severity, message }]) => ({
           name: code,
@@ -84,6 +87,7 @@ function checkInterval(value = '') {
 }
 
 function ReportTime({ cluster }: { cluster: CephCluster }) {
+  const t = useRookTranslation();
   const checked = cluster.status?.ceph?.lastChecked;
   const when = Date.parse(checked ?? '');
   const config = cluster.spec?.healthCheck?.daemonHealth?.status;
@@ -111,8 +115,8 @@ function ReportTime({ cluster }: { cluster: CephCluster }) {
       {reason && (
         <>
           {' '}
-          <StatusLabel status="warning">{reason}</StatusLabel> Health and capacity reflect the last
-          report.
+          <StatusLabel status="warning">{t(reason)}</StatusLabel>{' '}
+          {t('Health and capacity reflect the last report.')}
         </>
       )}
     </>
@@ -121,6 +125,7 @@ function ReportTime({ cluster }: { cluster: CephCluster }) {
 
 /** Health, version and capacity of one CephCluster. */
 export default function ClusterStatusCard({ cluster }: { cluster: CephCluster }) {
+  const t = useRookTranslation();
   const { metadata, status } = cluster;
   const deviceClasses = (status?.storage?.deviceClasses ?? []).map(c => c.name).join(', ');
   return (
@@ -128,19 +133,19 @@ export default function ClusterStatusCard({ cluster }: { cluster: CephCluster })
       <SectionBox title={`CephCluster: ${metadata.name}`}>
         <NameValueTable
           rows={[
-            { name: 'Name', value: <CustomResourceLink plural="cephclusters" item={cluster} /> },
-            { name: 'Health', value: <HealthLabel health={status?.ceph?.health} /> },
+            { name: t('Name'), value: <CustomResourceLink plural="cephclusters" item={cluster} /> },
+            { name: t('Health'), value: <HealthLabel health={status?.ceph?.health} /> },
             {
-              name: 'Health Last Checked',
+              name: t('Health Last Checked'),
               value: <ReportTime cluster={cluster} />,
             },
-            { name: 'Phase', value: <PhaseLabel phase={status?.phase} /> },
-            { name: 'Message', value: status?.message, hide: !status?.message },
-            { name: 'Ceph Version', value: status?.version?.version ?? '—' },
-            { name: 'Device Classes', value: deviceClasses, hide: !deviceClasses },
-            { name: 'Mode', value: 'External', hide: !isExternalCluster(cluster) },
-            { name: 'Namespace', value: metadata.namespace ?? '—' },
-            { name: 'Age', value: formatAge(metadata.creationTimestamp) },
+            { name: t('Phase'), value: <PhaseLabel phase={status?.phase} /> },
+            { name: t('Message'), value: status?.message, hide: !status?.message },
+            { name: t('Ceph Version'), value: status?.version?.version ?? '—' },
+            { name: t('Device Classes'), value: deviceClasses, hide: !deviceClasses },
+            { name: t('Mode'), value: 'External', hide: !isExternalCluster(cluster) },
+            { name: t('Namespace'), value: metadata.namespace ?? '—' },
+            { name: t('Age'), value: formatAge(metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>

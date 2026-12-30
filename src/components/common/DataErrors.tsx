@@ -5,6 +5,7 @@ import {
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
 import { ResourceError } from '../../api/RookCephDataContext';
+import { useRookTranslation } from '../../i18n';
 
 function describe({ resource, status, message }: ResourceError): string {
   switch (status) {
@@ -19,9 +20,10 @@ function describe({ resource, status, message }: ResourceError): string {
 
 /** Explains which lists could not be loaded and why. Renders nothing without errors. */
 export default function DataErrors({ errors }: { errors: ResourceError[] }) {
+  const t = useRookTranslation();
   if (errors.length === 0) return null;
   return (
-    <SectionBox title="Some data could not be loaded">
+    <SectionBox title={t('Some data could not be loaded')}>
       <NameValueTable
         rows={errors.map(error => ({
           name: error.namespace ? error.resource + ' / ' + error.namespace : error.resource,

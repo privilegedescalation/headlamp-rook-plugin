@@ -1,7 +1,12 @@
-import { NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import {
+  ActionButton,
+  NameValueTable,
+  SectionBox,
+} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
 import { CephObjectStore, formatAge, formatRedundancy } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import InfoSection from './common/InfoSection';
 import { CustomResourceLink } from './common/links';
 import ResourceListPage from './common/ResourceListPage';
@@ -22,6 +27,7 @@ const COLUMNS: RookTableColumn<CephObjectStore>[] = [
 ];
 
 function Endpoint({ url }: { url: string }) {
+  const t = useRookTranslation();
   const [message, setMessage] = React.useState('');
   async function copy() {
     try {
@@ -34,46 +40,52 @@ function Endpoint({ url }: { url: string }) {
   return (
     <div>
       <code>{url}</code>{' '}
-      <button type="button" aria-label={`Copy endpoint ${url}`} onClick={copy}>
-        Copy
-      </button>{' '}
-      <span role="status">{message}</span>
+      <ActionButton
+        description={t('Copy endpoint') + ' ' + url}
+        icon="mdi:content-copy"
+        onClick={copy}
+      />{' '}
+      <span role="status">{message && t(message)}</span>
     </div>
   );
 }
 
 function ObjectStoreDetails({ store }: { store: CephObjectStore }) {
+  const t = useRookTranslation();
   const { spec, status, metadata } = store;
   const endpoints = [...(status?.endpoints?.secure ?? []), ...(status?.endpoints?.insecure ?? [])];
   return (
     <>
-      <SectionBox title="Object Store">
+      <SectionBox title={t('Object Store')}>
         <NameValueTable
           rows={[
-            { name: 'Name', value: <CustomResourceLink plural="cephobjectstores" item={store} /> },
-            { name: 'Namespace', value: metadata.namespace ?? '—' },
-            { name: 'Phase', value: <PhaseLabel phase={status?.phase} /> },
-            { name: 'Metadata Pool', value: formatRedundancy(spec?.metadataPool) },
-            { name: 'Data Pool', value: formatRedundancy(spec?.dataPool) },
-            { name: 'Age', value: formatAge(metadata.creationTimestamp) },
+            {
+              name: t('Name'),
+              value: <CustomResourceLink plural="cephobjectstores" item={store} />,
+            },
+            { name: t('Namespace'), value: metadata.namespace ?? '—' },
+            { name: t('Phase'), value: <PhaseLabel phase={status?.phase} /> },
+            { name: t('Metadata Pool'), value: formatRedundancy(spec?.metadataPool) },
+            { name: t('Data Pool'), value: formatRedundancy(spec?.dataPool) },
+            { name: t('Age'), value: formatAge(metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>
-      <SectionBox title="Gateway">
+      <SectionBox title={t('Gateway')}>
         <NameValueTable
           rows={[
-            { name: 'Port', value: String(spec?.gateway?.port ?? '—') },
-            { name: 'Secure Port', value: String(spec?.gateway?.securePort ?? '—') },
-            { name: 'Instances', value: String(spec?.gateway?.instances ?? '—') },
+            { name: t('Port'), value: String(spec?.gateway?.port ?? '—') },
+            { name: t('Secure Port'), value: String(spec?.gateway?.securePort ?? '—') },
+            { name: t('Instances'), value: String(spec?.gateway?.instances ?? '—') },
             {
-              name: 'Endpoints',
+              name: t('Endpoints'),
               value: [...new Set(endpoints)].map(url => <Endpoint key={url} url={url} />),
               hide: endpoints.length === 0,
             },
           ]}
         />
       </SectionBox>
-      <InfoSection title="Status Info" info={status?.info} />
+      <InfoSection title={t('Status Info')} info={status?.info} />
     </>
   );
 }

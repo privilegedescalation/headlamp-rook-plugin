@@ -48,7 +48,9 @@ it('uses the source cluster for a claim drawer even on another active URL', asyn
     </ResourceScope>
   );
   await screen.findByText('Rook-Ceph Storage Details');
-  expect(api.requests).toEqual(['/clusters/second' + pvs + '/pvc-block']);
+  expect(api.requests.filter(path => !path.includes('/plugins/rook/locales/'))).toEqual([
+    '/clusters/second' + pvs + '/pvc-block',
+  ]);
   expect(screen.getByRole('link', { name: 'ceph-block' }).getAttribute('href')).toMatch(
     /^\/c\/second/
   );

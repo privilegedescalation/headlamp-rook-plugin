@@ -2,6 +2,7 @@ import { Loader, NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { KubeObject, objectKey } from '../../api/k8s';
 import { ResourceName, useRookCephContext } from '../../api/RookCephDataContext';
+import { useRookTranslation } from '../../i18n';
 import DataErrors from './DataErrors';
 import DetailsDialog from './DetailsDialog';
 import RookTable, { RookTableColumn } from './RookTable';
@@ -31,6 +32,7 @@ export default function ResourceListPage<T extends KubeObject>({
   columns,
   renderDetails,
 }: ResourceListPageProps<T>) {
+  const t = useRookTranslation();
   const { pending, errors } = useRookCephContext();
   // Remembering the key rather than the object keeps an open dialog up to date.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -73,20 +75,21 @@ export default function ResourceListPage<T extends KubeObject>({
     [columns]
   );
 
-  if (pending.includes(resources[0]) && !items.length) return <Loader title={`Loading ${title}`} />;
+  if (pending.includes(resources[0]) && !items.length)
+    return <Loader title={`Loading ${t(title)}`} />;
 
   const relevantErrors = errors.filter(e => resources.includes(e.resource));
   const listFailed = relevantErrors.some(e => e.resource === resources[0]);
 
   return (
-    <div role="region" aria-label={title} tabIndex={-1} ref={region}>
+    <div role="region" aria-label={t(title)} tabIndex={-1} ref={region}>
       <DataErrors errors={relevantErrors} />
       {(!listFailed || items.length > 0) && (
-        <SectionBox title={`${title} (${items.length})`} headerProps={{ headerStyle: 'main' }}>
+        <SectionBox title={`${t(title)} (${items.length})`} headerProps={{ headerStyle: 'main' }}>
           {items.length > 0 ? (
             <RookTable columns={allColumns} data={items} />
           ) : (
-            <NameValueTable rows={[{ name: 'Status', value: emptyMessage }]} />
+            <NameValueTable rows={[{ name: t('Status'), value: t(emptyMessage) }]} />
           )}
         </SectionBox>
       )}

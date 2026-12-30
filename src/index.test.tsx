@@ -13,6 +13,7 @@ const registered = vi.hoisted(() => ({
 
 vi.mock('@kinvolk/headlamp-plugin/lib', async importOriginal => ({
   ...(await importOriginal<object>()),
+  useTranslation: () => ({ ready: true, t: (key: string) => (key === 'Name' ? 'Nombre' : key) }),
   registerSidebarEntry: (entry: never) => registered.sidebar.push(entry),
   registerRoute: (route: never) => registered.routes.push(route),
   registerDetailsViewSection: (section: never) => registered.sections.push(section),
@@ -47,6 +48,7 @@ describe('plugin registration', () => {
     renderInHeadlamp(<>{Page() as React.ReactNode}</>);
     expect(await screen.findByText(heading)).toBeInTheDocument();
     expect(api.requests).toHaveLength(count);
+    if (suffix === '/volumes') expect(screen.getByText('Nombre')).toBeInTheDocument();
   });
 
   it('adds a section to the pages it knows and to no others', () => {

@@ -96,6 +96,7 @@ export function daemonRole(id: DaemonRoleId): DaemonRole {
 export interface DaemonGroup {
   id: DaemonRoleId;
   namespace?: string;
+  unknown?: boolean;
   title: string;
   pods: RookCephPod[];
   ready: number;
@@ -191,8 +192,10 @@ export function deploymentDaemons(
   );
   // Without a provisioner prefix the operator may run in a different namespace.
   for (const group of shared) {
-    if (group.id === 'operator' && !group.pods.length && !resources.storageClasses.length)
+    if (group.id === 'operator' && !group.pods.length && !resources.storageClasses.length) {
       group.summary = 'Operator namespace unknown';
+      group.unknown = true;
+    }
   }
   const local: DaemonGroup[] = [];
   for (const namespace of scopes) {
