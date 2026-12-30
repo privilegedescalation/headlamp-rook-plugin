@@ -1,43 +1,43 @@
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
+// Headlamp looks up stateless kubeconfigs in IndexedDB before every request.
+import 'fake-indexeddb/auto';
+import { cleanup } from '@testing-library/react';
+import { afterEach } from 'vitest';
 
-// Node 22+ ships a minimal built-in `localStorage` global (property-bag only,
-// no getItem/setItem/removeItem/clear) that shadows jsdom's Web Storage
-// implementation. Provide a spec-compliant shim so code under test works.
-if (typeof localStorage !== 'undefined' && typeof localStorage.getItem !== 'function') {
+afterEach(cleanup);
+
+// Node 22+ defines its own `localStorage` global, which shadows jsdom's. Depending on
+// the version it is an object without the Storage methods or undefined, so install a
+// working one whenever `getItem` is missing. Headlamp reads it at import time.
+if (typeof globalThis.localStorage?.getItem !== 'function') {
   const store = new Map<string, string>();
-
-  const storage = {
-    getItem(key: string): string | null {
-      return store.get(key) ?? null;
-    },
-    setItem(key: string, value: string): void {
-      store.set(key, String(value));
-    },
-    removeItem(key: string): void {
-      store.delete(key);
-    },
-    clear(): void {
-      store.clear();
-    },
-    get length(): number {
+  const storage: Storage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => void store.set(key, String(value)),
+    removeItem: key => void store.delete(key),
+    clear: () => store.clear(),
+    key: index => [...store.keys()][index] ?? null,
+    get length() {
       return store.size;
     },
-    key(index: number): string | null {
-      return [...store.keys()][index] ?? null;
-    },
   };
-
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: storage,
-    writable: true,
-    configurable: true,
-  });
-
-  if (typeof window !== 'undefined') {
-    Object.defineProperty(window, 'localStorage', {
+  for (const target of [globalThis, window]) {
+    Object.defineProperty(target, 'localStorage', {
       value: storage,
       writable: true,
       configurable: true,
     });
   }
 }
+
+// jsdom has no layout. Reporting a fixed size makes the charts draw themselves.
+class FixedSizeResizeObserver implements ResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe(target: Element) {
+    const contentRect = { width: 1000, height: 20 } as DOMRectReadOnly;
+    this.callback([{ target, contentRect } as ResizeObserverEntry], this);
+  }
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver = FixedSizeResizeObserver;

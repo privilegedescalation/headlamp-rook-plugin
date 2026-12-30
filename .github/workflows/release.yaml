@@ -1,25 +1,96 @@
 name: Release
 
+# Releases what is on main. Before running it, add a section for the version to
+# CHANGELOG.md; it becomes the release notes and the ArtifactHub change list.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.0.0)'
+        description: Version to release, e.g. 1.1.0
         required: true
         type: string
-  repository_dispatch:
-    types: [release]
 
 permissions:
   contents: write
   pull-requests: write
 
+concurrency: release
+
 jobs:
   release:
-    uses: privilegedescalation/.github/.github/workflows/plugin-release.yaml@main
-    secrets:
-      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-    with:
-      version: ${{ inputs.version || github.event.client_payload.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
 
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check that this version can be released
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are made from main, not ${GITHUB_REF#refs/heads/}."
+            exit 1
+          fi
+          if git rev-parse --quiet --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "::error::v$VERSION has already been released."
+            exit 1
+          fi
+
+      - name: Install PyYAML
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3 python3-yaml
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup pnpm (version from packageManager in package.json)
+        run: |
+          npm install -g corepack
+          corepack enable pnpm
+          corepack install
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm run lint && pnpm run tsc && pnpm test
+
+      - name: Set the version
+        run: python3 scripts/prepare_release.py version "$VERSION" --notes release-notes.md
+
+      - name: Build and package
+        run: |
+          pnpm run build
+          pnpm run package
+          archive="headlamp-rook-plugin-$VERSION.tar.gz"
+          mv "rook-$VERSION.tar.gz" "$archive"
+          tar -tzf "$archive" | grep -q '/main.js$'
+          python3 scripts/prepare_release.py checksum "$archive"
+          python3 scripts/validate_artifacthub.py
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Commit and tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "release/v$VERSION"
+          git commit -m "release: v$VERSION" package.json artifacthub-pkg.yml
+          git tag "v$VERSION"
+          git push origin "release/v$VERSION" "v$VERSION"
+
+      - name: Create the GitHub release
+        run: gh release create "v$VERSION" "$ARCHIVE" --title "v$VERSION" --notes-file release-notes.md
+
+      # ArtifactHub picks the version up once this is merged. Use a merge commit, so that
+      # the tag stays reachable from main.
+      - name: Open the pull request for main
+        run: |
+          gh pr create --base main --head "release/v$VERSION" --title "release: v$VERSION" \
+            --body "Publishes v$VERSION on ArtifactHub. Merge with a merge commit." ||
+            echo "::warning::Could not open the pull request. Open one from release/v$VERSION by hand."

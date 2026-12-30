@@ -18,20 +18,21 @@ This project uses the [Nygard-style ADR format](https://cognitect.com/blog/2011/
 
 | ADR | Title | Status | Date |
 |-----|-------|--------|------|
-| [001](001-react-context-state.md) | React Context for Centralized Rook-Ceph State | Accepted | 2026-03-05 |
+| [001](001-react-context-state.md) | React Context for Centralized Rook-Ceph State | Accepted, fetching superseded by 005 | 2026-03-05 |
 | [002](002-extract-json-data.md) | extractJsonData() Pattern for KubeObject Unwrapping | Accepted | 2026-03-05 |
 | [003](003-common-components-only.md) | Strictly CommonComponents Only (No Direct MUI) | Accepted | 2026-03-05 |
 | [004](004-read-only-cluster-scope.md) | Read-Only Plugin with Cluster-Wide RBAC Scope | Accepted | 2026-03-05 |
+| [005](005-headlamp-list-hooks.md) | Headlamp List Hooks for All Data | Accepted | 2026-12-30 |
 
 ## Creating New ADRs
 
 1. Copy an existing ADR as a template.
-2. Assign the next sequential number (e.g., `005`).
+2. Assign the next sequential number (e.g., `006`).
 3. Fill in all sections: Context, Decision, Consequences, Alternatives Considered.
 4. Set the status to **Proposed** and submit a PR for review.
 5. Once merged, update the status to **Accepted** and add the entry to the index table above.
 
-Use the filename pattern `NNN-short-slug.md` (e.g., `005-new-decision.md`).
+Use the filename pattern `NNN-short-slug.md` (e.g., `006-new-decision.md`).
 
 ## References
 

@@ -1,139 +1,119 @@
-/**
- * PodsPage — lists all Rook-Ceph daemon pods grouped by role.
- */
-
 import {
   Loader,
   NameValueTable,
   SectionBox,
   SectionHeader,
-  SimpleTable,
   StatusLabel,
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
-import { formatAge, getPodRestarts, isPodReady, RookCephPod } from '../api/k8s';
+import { DaemonGroup, daemonRole } from '../api/daemons';
+import { getPodRestarts, podStatus, RookCephPod } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import DataErrors from './common/DataErrors';
+import { NodeLink, PodLink } from './common/links';
+import { ageColumn, CompactTable, RookTableColumn } from './common/RookTable';
 
-function PodTable({ pods, title }: { pods: RookCephPod[]; title: string }) {
-  if (pods.length === 0) return null;
-  return (
-    <SectionBox title={`${title} (${pods.length})`}>
-      <SimpleTable
-        columns={[
-          { label: 'Name', getter: p => p.metadata.name },
-          {
-            label: 'Status',
-            getter: p => (
-              <StatusLabel status={isPodReady(p) ? 'success' : 'error'}>
-                {p.status?.phase ?? 'Unknown'}
-              </StatusLabel>
-            ),
-          },
-          { label: 'Node', getter: p => p.spec?.nodeName ?? '—' },
-          { label: 'Restarts', getter: p => String(getPodRestarts(p)) },
-          { label: 'Age', getter: p => formatAge(p.metadata.creationTimestamp) },
-        ]}
-        data={pods}
-      />
-    </SectionBox>
-  );
+const STATUS_COLUMN: RookTableColumn<RookCephPod> = {
+  label: 'Status',
+  value: p => p.status?.phase ?? 'Unknown',
+  render: p => <StatusLabel status={podStatus(p)}>{p.status?.phase ?? 'Unknown'}</StatusLabel>,
+};
+const NODE_COLUMN: RookTableColumn<RookCephPod> = {
+  label: 'Node',
+  value: p => p.spec?.nodeName ?? '—',
+  render: p => <NodeLink name={p.spec?.nodeName} />,
+};
+const RESTARTS_COLUMN: RookTableColumn<RookCephPod> = { label: 'Restarts', value: getPodRestarts };
+
+const POD_COLUMNS: RookTableColumn<RookCephPod>[] = [
+  { label: 'Name', value: p => p.metadata.name, render: p => <PodLink pod={p} />, width: '2fr' },
+  STATUS_COLUMN,
+  NODE_COLUMN,
+  RESTARTS_COLUMN,
+  ageColumn(),
+];
+
+function labelColumn(label: string, key: string): RookTableColumn<RookCephPod> {
+  return { label, value: p => p.metadata.labels?.[key] ?? '—' };
 }
 
-function OsdTable({ pods }: { pods: RookCephPod[] }) {
-  if (pods.length === 0) return null;
+const OSD_COLUMNS: RookTableColumn<RookCephPod>[] = [
+  {
+    label: 'OSD',
+    value: p => Number(p.metadata.labels?.['osd'] ?? NaN),
+    render: p => p.metadata.labels?.['osd'] ?? '—',
+    width: 'min-content',
+  },
+  ...POD_COLUMNS.slice(0, 3),
+  labelColumn('Device Class', 'device-class'),
+  labelColumn('Store', 'osd-store'),
+  labelColumn('Failure Domain', 'failure-domain'),
+  RESTARTS_COLUMN,
+  ageColumn(),
+];
+
+function DaemonSection({ group }: { group: DaemonGroup }) {
   return (
-    <SectionBox title={`OSDs (${pods.length})`}>
-      <SimpleTable
-        columns={[
-          { label: 'OSD ID', getter: p => p.metadata.labels?.['osd'] ?? p.metadata.name },
-          {
-            label: 'Status',
-            getter: p => {
-              const st = isPodReady(p)
-                ? 'success'
-                : p.status?.phase === 'Pending'
-                ? 'warning'
-                : 'error';
-              return <StatusLabel status={st}>{p.status?.phase ?? 'Unknown'}</StatusLabel>;
+    <SectionBox title={`${group.title} (${group.pods.length})`}>
+      {group.pods.length > 0 ? (
+        <CompactTable columns={group.id === 'osd' ? OSD_COLUMNS : POD_COLUMNS} data={group.pods} />
+      ) : (
+        <NameValueTable
+          rows={[
+            {
+              name: 'Status',
+              value: <StatusLabel status={group.status}>{group.summary}</StatusLabel>,
             },
-          },
-          {
-            label: 'Node',
-            getter: p => p.spec?.nodeName ?? p.metadata.labels?.['topology-location-host'] ?? '—',
-          },
-          { label: 'Device Class', getter: p => p.metadata.labels?.['device-class'] ?? '—' },
-          { label: 'Store', getter: p => p.metadata.labels?.['osd-store'] ?? '—' },
-          { label: 'Failure Domain', getter: p => p.metadata.labels?.['failure-domain'] ?? '—' },
-          { label: 'Restarts', getter: p => String(getPodRestarts(p)) },
-          { label: 'Age', getter: p => formatAge(p.metadata.creationTimestamp) },
-        ]}
-        data={pods}
-      />
+          ]}
+        />
+      )}
     </SectionBox>
   );
 }
 
 export default function PodsPage() {
-  const { operatorPods, monPods, osdPods, mgrPods, csiRbdPods, csiCephfsPods, loading, error } =
-    useRookCephContext();
+  const { daemonGroups, loading, errors } = useRookCephContext();
 
-  if (loading) return <Loader title="Loading Rook-Ceph pods..." />;
+  if (loading) return <Loader title="Loading Rook-Ceph pods" />;
 
-  const allPods = [
-    ...operatorPods,
-    ...monPods,
-    ...osdPods,
-    ...mgrPods,
-    ...csiRbdPods,
-    ...csiCephfsPods,
-  ];
-  const totalReady = allPods.filter(isPodReady).length;
+  const daemons = daemonGroups.filter(group => !daemonRole(group.id).isJob);
+  const total = daemons.reduce((sum, group) => sum + group.pods.length, 0);
+  const ready = daemons.reduce((sum, group) => sum + group.ready, 0);
+  const missing = daemons.filter(group => group.pods.length === 0).map(group => group.title);
+  const healthy = total > 0 && ready === total && missing.length === 0;
 
   return (
     <>
       <SectionHeader title="Rook-Ceph Pods" />
+      <DataErrors errors={errors.filter(e => e.resource === 'pods')} />
 
-      {error && (
-        <SectionBox title="Error">
+      {daemonGroups.length > 0 ? (
+        <SectionBox title="Summary">
           <NameValueTable
-            rows={[{ name: 'Status', value: <StatusLabel status="error">{error}</StatusLabel> }]}
+            rows={[
+              {
+                name: 'Daemons',
+                value: (
+                  <StatusLabel status={healthy ? 'success' : 'warning'}>
+                    {ready}/{total} pods ready
+                  </StatusLabel>
+                ),
+              },
+              { name: 'Missing', value: missing.join(', '), hide: missing.length === 0 },
+            ]}
           />
         </SectionBox>
+      ) : (
+        !errors.some(e => e.resource === 'pods') && (
+          <SectionBox title="No Pods">
+            <NameValueTable rows={[{ name: 'Status', value: 'No Rook-Ceph pods found.' }]} />
+          </SectionBox>
+        )
       )}
 
-      <SectionBox title="Summary">
-        <NameValueTable
-          rows={[
-            {
-              name: 'Overall Health',
-              value: (
-                <StatusLabel
-                  status={
-                    totalReady === allPods.length && allPods.length > 0 ? 'success' : 'warning'
-                  }
-                >
-                  {totalReady}/{allPods.length} pods ready
-                </StatusLabel>
-              ),
-            },
-          ]}
-        />
-      </SectionBox>
-
-      <PodTable pods={operatorPods} title="Operator" />
-      <PodTable pods={monPods} title="Monitors (MON)" />
-      <PodTable pods={mgrPods} title="Managers (MGR)" />
-      <OsdTable pods={osdPods} />
-      <PodTable pods={csiRbdPods} title="CSI RBD Provisioner" />
-      <PodTable pods={csiCephfsPods} title="CSI CephFS Provisioner" />
-
-      {allPods.length === 0 && (
-        <SectionBox title="No Pods">
-          <NameValueTable
-            rows={[{ name: 'Status', value: 'No Rook-Ceph pods found in rook-ceph namespace.' }]}
-          />
-        </SectionBox>
-      )}
+      {daemonGroups.map(group => (
+        <DaemonSection key={group.id} group={group} />
+      ))}
     </>
   );
 }

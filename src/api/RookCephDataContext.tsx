@@ -1,75 +1,72 @@
 /**
- * RookCephDataContext — shared data provider for Rook-Ceph Kubernetes resources.
+ * RookCephDataContext — shared data provider for the plugin's pages.
  *
- * Fetches CephCluster, CephBlockPool, CephFilesystem, CephObjectStore CRDs
- * plus StorageClasses, PVs, PVCs, and Rook-Ceph pods via Headlamp hooks and
- * ApiProxy. Provides filtered data to all child pages via React context.
+ * Everything is read through Headlamp's `useList` hooks, which cache each list, share
+ * it between mounted providers and keep it current with a watch. The context value is
+ * the raw JSON of those objects, filtered to what belongs to Rook-Ceph.
  */
 
-import { ApiProxy, K8s } from '@kinvolk/headlamp-plugin/lib';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import React, { createContext, useContext, useMemo } from 'react';
+import { DaemonGroup, expectedDaemons, groupDaemons } from './daemons';
 import {
   CephBlockPool,
   CephCluster,
   CephFilesystem,
   CephObjectStore,
-  filterRookCephPersistentVolumes,
   filterRookCephPVCs,
-  filterRookCephStorageClasses,
-  isKubeList,
-  ROOK_CEPH_API_GROUP,
-  ROOK_CEPH_API_VERSION,
+  isRookCephPersistentVolume,
+  isRookCephStorageClass,
+  parseRookProvisioner,
+  PersistentVolumeClaim,
   ROOK_CEPH_NAMESPACE,
-  ROOK_CSI_CEPHFS_SELECTOR,
-  ROOK_CSI_RBD_SELECTOR,
-  ROOK_MGR_SELECTOR,
-  ROOK_MON_SELECTOR,
-  ROOK_OPERATOR_SELECTOR,
-  ROOK_OSD_SELECTOR,
   RookCephPersistentVolume,
   RookCephPod,
-  RookCephPVC,
   RookCephStorageClass,
+  sortByHealth,
+  unwrapKubeObject,
 } from './k8s';
+import {
+  CephBlockPoolResource,
+  CephClusterResource,
+  CephFilesystemResource,
+  CephObjectStoreResource,
+} from './resources';
 
-// ---------------------------------------------------------------------------
-// Context shape
-// ---------------------------------------------------------------------------
+/** The lists the provider loads, named as in Kubernetes RBAC rules. */
+export type ResourceName =
+  | 'cephclusters'
+  | 'cephblockpools'
+  | 'cephfilesystems'
+  | 'cephobjectstores'
+  | 'storageclasses'
+  | 'persistentvolumes'
+  | 'persistentvolumeclaims'
+  | 'pods';
+
+export interface ResourceError {
+  resource: ResourceName;
+  /** HTTP status, when the API server answered. */
+  status?: number;
+  message: string;
+}
 
 export interface RookCephContextValue {
-  // Cluster presence
+  /** Whether a CephCluster exists, or null when that could not be determined. */
+  clusterInstalled: boolean | null;
+  /** Ordered with the clusters that need attention first. */
   cephClusters: CephCluster[];
-  clusterInstalled: boolean;
-
-  // Core CRD resources
   blockPools: CephBlockPool[];
   filesystems: CephFilesystem[];
   objectStores: CephObjectStore[];
-
-  // Core K8s resources (filtered to Rook-Ceph only)
   storageClasses: RookCephStorageClass[];
   persistentVolumes: RookCephPersistentVolume[];
-  persistentVolumeClaims: RookCephPVC[];
-
-  // Operator / daemon pods
-  operatorPods: RookCephPod[];
-  monPods: RookCephPod[];
-  osdPods: RookCephPod[];
-  mgrPods: RookCephPod[];
-  csiRbdPods: RookCephPod[];
-  csiCephfsPods: RookCephPod[];
-
-  // Loading / error state
+  persistentVolumeClaims: PersistentVolumeClaim[];
+  daemonGroups: DaemonGroup[];
+  /** True until every list has either loaded or failed. */
   loading: boolean;
-  error: string | null;
-
-  // Manual refresh trigger
-  refresh: () => void;
+  errors: ResourceError[];
 }
-
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
 
 const RookCephContext = createContext<RookCephContextValue | null>(null);
 
@@ -81,274 +78,119 @@ export function useRookCephContext(): RookCephContextValue {
   return ctx;
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Unwrap Headlamp KubeObject class instances to their raw `.jsonData`. */
-function extractJsonData(items: unknown[]): unknown[] {
-  return items.map(item =>
-    item && typeof item === 'object' && 'jsonData' in item
-      ? (item as { jsonData: unknown }).jsonData
-      : item
-  );
+interface LoadedList<T> {
+  items: T[];
+  loading: boolean;
+  error: ResourceError | null;
 }
 
-// ---------------------------------------------------------------------------
-// Provider
-// ---------------------------------------------------------------------------
+/** Turns the result of a `useList` hook into unwrapped, typed items. */
+function useLoadedList<T>(
+  resource: ResourceName,
+  [items, error]: Iterable<unknown> & [unknown[] | null, Partial<ResourceError> | null]
+): LoadedList<T> {
+  const unwrapped = useMemo(() => (items ?? []).map(unwrapKubeObject) as T[], [items]);
+  // A missing API means the CRD is not installed, so there are no objects of the kind.
+  const failed = error && error.status !== 404;
+  return {
+    items: unwrapped,
+    loading: items === null && !error,
+    error: failed
+      ? { resource, status: error.status, message: error.message || 'Unknown error' }
+      : null,
+  };
+}
+
+/**
+ * The namespaces Rook runs in: where the clusters are, plus the operator namespace that
+ * prefixes its provisioner names. The default applies until either is known.
+ */
+export function rookNamespaces(
+  cephClusters: CephCluster[],
+  storageClasses: RookCephStorageClass[]
+): string[] {
+  const namespaces = new Set<string>();
+  for (const { metadata } of cephClusters) {
+    if (metadata.namespace) namespaces.add(metadata.namespace);
+  }
+  for (const { provisioner } of storageClasses) {
+    const parsed = parseRookProvisioner(provisioner);
+    if (parsed) namespaces.add(parsed.namespace);
+  }
+  return namespaces.size > 0 ? [...namespaces].sort() : [ROOK_CEPH_NAMESPACE];
+}
 
 export function RookCephDataProvider({ children }: { children: React.ReactNode }) {
-  // K8s resource hooks — Headlamp re-fetches on cluster changes automatically
-  const [allStorageClasses, scError] = K8s.ResourceClasses.StorageClass.useList();
-  const [allPvs, pvError] = K8s.ResourceClasses.PersistentVolume.useList();
-  const [allPvcs, pvcError] = K8s.ResourceClasses.PersistentVolumeClaim.useList({ namespace: '' });
+  const { StorageClass, PersistentVolume, PersistentVolumeClaim: Claim, Pod } = K8s.ResourceClasses;
 
-  // Async-fetched resources (CRDs, pods)
-  const [cephClusters, setCephClusters] = useState<CephCluster[]>([]);
-  const [blockPools, setBlockPools] = useState<CephBlockPool[]>([]);
-  const [filesystems, setFilesystems] = useState<CephFilesystem[]>([]);
-  const [objectStores, setObjectStores] = useState<CephObjectStore[]>([]);
-  const [operatorPods, setOperatorPods] = useState<RookCephPod[]>([]);
-  const [monPods, setMonPods] = useState<RookCephPod[]>([]);
-  const [osdPods, setOsdPods] = useState<RookCephPod[]>([]);
-  const [mgrPods, setMgrPods] = useState<RookCephPod[]>([]);
-  const [csiRbdPods, setCsiRbdPods] = useState<RookCephPod[]>([]);
-  const [csiCephfsPods, setCsiCephfsPods] = useState<RookCephPod[]>([]);
-  const [asyncLoading, setAsyncLoading] = useState(true);
-  const [asyncError, setAsyncError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const refresh = useCallback(() => {
-    setRefreshKey(k => k + 1);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchAsync() {
-      setAsyncLoading(true);
-      setAsyncError(null);
-      try {
-        // CephCluster CRDs
-        try {
-          const clusterList = await ApiProxy.request(
-            `/apis/${ROOK_CEPH_API_GROUP}/${ROOK_CEPH_API_VERSION}/namespaces/${ROOK_CEPH_NAMESPACE}/cephclusters`
-          );
-          if (!cancelled && isKubeList(clusterList)) {
-            setCephClusters(clusterList.items as CephCluster[]);
-          }
-        } catch {
-          if (!cancelled) setCephClusters([]);
-        }
-
-        // CephBlockPool CRDs
-        try {
-          const poolList = await ApiProxy.request(
-            `/apis/${ROOK_CEPH_API_GROUP}/${ROOK_CEPH_API_VERSION}/namespaces/${ROOK_CEPH_NAMESPACE}/cephblockpools`
-          );
-          if (!cancelled && isKubeList(poolList)) {
-            setBlockPools(poolList.items as CephBlockPool[]);
-          }
-        } catch {
-          if (!cancelled) setBlockPools([]);
-        }
-
-        // CephFilesystem CRDs
-        try {
-          const fsList = await ApiProxy.request(
-            `/apis/${ROOK_CEPH_API_GROUP}/${ROOK_CEPH_API_VERSION}/namespaces/${ROOK_CEPH_NAMESPACE}/cephfilesystems`
-          );
-          if (!cancelled && isKubeList(fsList)) {
-            setFilesystems(fsList.items as CephFilesystem[]);
-          }
-        } catch {
-          if (!cancelled) setFilesystems([]);
-        }
-
-        // CephObjectStore CRDs
-        try {
-          const osList = await ApiProxy.request(
-            `/apis/${ROOK_CEPH_API_GROUP}/${ROOK_CEPH_API_VERSION}/namespaces/${ROOK_CEPH_NAMESPACE}/cephobjectstores`
-          );
-          if (!cancelled && isKubeList(osList)) {
-            setObjectStores(osList.items as CephObjectStore[]);
-          }
-        } catch {
-          if (!cancelled) setObjectStores([]);
-        }
-
-        // Operator pods
-        try {
-          const opList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_OPERATOR_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(opList)) setOperatorPods(opList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setOperatorPods([]);
-        }
-
-        // MON pods
-        try {
-          const monList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_MON_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(monList)) setMonPods(monList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setMonPods([]);
-        }
-
-        // OSD pods
-        try {
-          const osdList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_OSD_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(osdList)) setOsdPods(osdList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setOsdPods([]);
-        }
-
-        // MGR pods
-        try {
-          const mgrList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_MGR_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(mgrList)) setMgrPods(mgrList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setMgrPods([]);
-        }
-
-        // CSI RBD provisioner pods
-        try {
-          const csiRbdList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_CSI_RBD_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(csiRbdList))
-            setCsiRbdPods(csiRbdList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setCsiRbdPods([]);
-        }
-
-        // CSI CephFS provisioner pods
-        try {
-          const csiCephfsList = await ApiProxy.request(
-            `/api/v1/namespaces/${ROOK_CEPH_NAMESPACE}/pods?labelSelector=${encodeURIComponent(
-              ROOK_CSI_CEPHFS_SELECTOR
-            )}`
-          );
-          if (!cancelled && isKubeList(csiCephfsList))
-            setCsiCephfsPods(csiCephfsList.items as RookCephPod[]);
-        } catch {
-          if (!cancelled) setCsiCephfsPods([]);
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          setAsyncError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (!cancelled) setAsyncLoading(false);
-      }
-    }
-
-    void fetchAsync();
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshKey]);
-
-  // ---------------------------------------------------------------------------
-  // Derived / filtered values — memoized to avoid recomputation on every render
-  // ---------------------------------------------------------------------------
-
-  // Uses module-level extractJsonData below
-
-  const storageClasses = useMemo(() => {
-    if (!allStorageClasses) return [];
-    return filterRookCephStorageClasses(extractJsonData(allStorageClasses as unknown[]));
-  }, [allStorageClasses]);
-
-  const persistentVolumes = useMemo(() => {
-    if (!allPvs) return [];
-    return filterRookCephPersistentVolumes(extractJsonData(allPvs as unknown[]));
-  }, [allPvs]);
-
-  const persistentVolumeClaims = useMemo(() => {
-    if (!allPvcs || persistentVolumes.length === 0) return [];
-    return filterRookCephPVCs(
-      extractJsonData(allPvcs as unknown[]) as RookCephPVC[],
-      persistentVolumes
-    );
-  }, [allPvcs, persistentVolumes]);
-
-  // ---------------------------------------------------------------------------
-  // Combined loading / error state
-  // ---------------------------------------------------------------------------
-
-  const loading = asyncLoading || !allStorageClasses || !allPvs || !allPvcs;
-
-  const errors: string[] = [];
-  if (scError) errors.push(String(scError));
-  if (pvError) errors.push(String(pvError));
-  if (pvcError) errors.push(String(pvcError));
-  if (asyncError) errors.push(asyncError);
-  const error = errors.length > 0 ? errors.join('; ') : null;
-
-  const clusterInstalled = cephClusters.length > 0;
-
-  // ---------------------------------------------------------------------------
-  // Memoized context value
-  // ---------------------------------------------------------------------------
-
-  const value = useMemo<RookCephContextValue>(
-    () => ({
-      cephClusters,
-      clusterInstalled,
-      blockPools,
-      filesystems,
-      objectStores,
-      storageClasses,
-      persistentVolumes,
-      persistentVolumeClaims,
-      operatorPods,
-      monPods,
-      osdPods,
-      mgrPods,
-      csiRbdPods,
-      csiCephfsPods,
-      loading,
-      error,
-      refresh,
-    }),
-    [
-      cephClusters,
-      clusterInstalled,
-      blockPools,
-      filesystems,
-      objectStores,
-      storageClasses,
-      persistentVolumes,
-      persistentVolumeClaims,
-      operatorPods,
-      monPods,
-      osdPods,
-      mgrPods,
-      csiRbdPods,
-      csiCephfsPods,
-      loading,
-      error,
-      refresh,
-    ]
+  const clusters = useLoadedList<CephCluster>('cephclusters', CephClusterResource.useList());
+  const blockPools = useLoadedList<CephBlockPool>(
+    'cephblockpools',
+    CephBlockPoolResource.useList()
   );
+  const filesystems = useLoadedList<CephFilesystem>(
+    'cephfilesystems',
+    CephFilesystemResource.useList()
+  );
+  const objectStores = useLoadedList<CephObjectStore>(
+    'cephobjectstores',
+    CephObjectStoreResource.useList()
+  );
+  const allClasses = useLoadedList<unknown>('storageclasses', StorageClass.useList());
+  const allVolumes = useLoadedList<unknown>('persistentvolumes', PersistentVolume.useList());
+  const allClaims = useLoadedList<PersistentVolumeClaim>('persistentvolumeclaims', Claim.useList());
+
+  const storageClasses = useMemo(
+    () => allClasses.items.filter(isRookCephStorageClass),
+    [allClasses.items]
+  );
+  const persistentVolumes = useMemo(
+    () => allVolumes.items.filter(isRookCephPersistentVolume),
+    [allVolumes.items]
+  );
+  const persistentVolumeClaims = useMemo(
+    () => filterRookCephPVCs(allClaims.items, storageClasses, persistentVolumes),
+    [allClaims.items, storageClasses, persistentVolumes]
+  );
+
+  const namespaces = useMemo(
+    () => rookNamespaces(clusters.items, storageClasses),
+    [clusters.items, storageClasses]
+  );
+  const pods = useLoadedList<RookCephPod>('pods', Pod.useList({ namespace: namespaces }));
+
+  const lists: LoadedList<unknown>[] = [
+    clusters,
+    blockPools,
+    filesystems,
+    objectStores,
+    allClasses,
+    allVolumes,
+    allClaims,
+    pods,
+  ];
+  const expected = expectedDaemons({
+    cephClusters: clusters.items,
+    filesystems: filesystems.items,
+    objectStores: objectStores.items,
+    storageClasses,
+  });
+
+  // Not memoized: this component only renders again when one of the lists changed.
+  const value: RookCephContextValue = {
+    clusterInstalled: clusters.error ? null : clusters.items.length > 0,
+    cephClusters: sortByHealth(clusters.items),
+    blockPools: blockPools.items,
+    filesystems: filesystems.items,
+    objectStores: objectStores.items,
+    storageClasses,
+    persistentVolumes,
+    persistentVolumeClaims,
+    // Without the pod list, "none found" would be a guess.
+    daemonGroups: pods.error ? [] : groupDaemons(pods.items, expected),
+    loading: lists.some(list => list.loading),
+    errors: lists.flatMap(list => (list.error ? [list.error] : [])),
+  };
 
   return <RookCephContext.Provider value={value}>{children}</RookCephContext.Provider>;
 }

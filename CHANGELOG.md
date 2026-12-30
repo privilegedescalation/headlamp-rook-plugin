@@ -7,9 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Health checks** — the Overview lists the Ceph health checks behind a warning or error, and when health was last checked
+- **All daemons** — the Pods page and Daemon Health cover MDS, RGW, NFS, mirroring, CSI node plugins, the CSI operator, exporters, crash collectors and OSD prepare jobs, and name expected daemons that are missing
+- **Any namespace** — clusters are found in every namespace instead of only in `rook-ceph`, and external clusters are recognised
+- **Bucket and NFS classes** — StorageClasses for object buckets and CephFS over NFS are listed and labelled
+- **Links** — pods, nodes, volumes, claims, StorageClasses and Rook resources link to their Headlamp pages
+- **Sorting, search and filters** in the plugin's tables
+
 ### Changed
 
-- **ArtifactHub namespace** — updated `provider.name` and `maintainers[].name` in `artifacthub-pkg.yml` from `privilegedescalation` to `headlamp` to reflect the ArtifactHub package namespace
+- **Live data** — Ceph resources and pods update as they change, so the Refresh button is gone
+- **Fewer requests** — lists are cached and loaded in parallel, and a claim's page reads one volume instead of making 20 requests
+- **Redundancy** — pools show "3× replicated" or "EC 4+2" instead of a replica count
+- **Minimum Headlamp version** is now 0.26
+- **Repository** moved to `farhoodlabs/headlamp-rook-plugin`
+
+### Removed
+
+- **App bar badge** — the cluster health badge in the top bar
+
+### Fixed
+
+- **Dark theme** — detail panels were white with near-white text
+- **Keyboard access** — detail panels take focus, close on Escape and return focus
+- **Capacity bar** highlighted the free space instead of the used space
+- **Errors** — a failed or forbidden request is reported instead of looking like a missing cluster
+- **Pending claims** — claims waiting for a volume are shown; they were always left out
+- **Replicated pools** no longer show an "Erasure Coding" section full of zeros
+- **Status colours** — unknown phases are neutral instead of red, and external clusters (`Connected`) are green
+- **Shared table columns** keep the settings of the plugin that added them first, and no longer fail when that column has no custom rendering
+
+## [1.0.2] - 2026-04-15
+
+### Fixed
+
+- Correct the archive checksum published on ArtifactHub
+
+## [1.0.1] - 2026-04-15
+
+### Fixed
+
+- Release workflow and ArtifactHub archive URL
 
 ## [1.0.0] - 2026-03-24
 
@@ -18,13 +58,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Test infrastructure** — added `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event`, `jsdom`, `react`, `react-dom`, `@types/react`, `@types/react-dom`, `react-router-dom`, `@mui/material`, and `notistack` as devDependencies so the test suite can run in CI without requiring the full Headlamp monorepo
 - **`vitest.config.mts`** — added `define: { 'process.env.NODE_ENV': '"test"' }` block to fix test environment compatibility with jsdom and React 18
 - **CI: dual-approval caller workflow** — two-reviewer gate before any release can proceed
-- **Renovate: org-level preset extension** — Renovate config now extends the organisation-level preset for consistent dependency management across repos
-- **Renovate: `pinDigests`** — GitHub Actions are now pinned to exact SHAs for supply-chain security
 
 ### Changed
 
 - **Version bump to 1.0.0** — first stable release; all core features (Overview, Block Pools, Filesystems, Object Stores, Storage Classes, Volumes, Pods pages; StorageClass/PV column injection; PVC/PV/Pod detail sections; App Bar badge; RookCephDataContext) are considered production-ready
 - **Lock file** — switched from `package-lock.json` to `pnpm-lock.yaml`; project now uses pnpm as the canonical package manager
+
+## [0.2.8] - 2026-03-19
+
+### Security
+
+- Override vulnerable versions of `tar` and `undici` in the build tooling
+
+## [0.2.7] - 2026-03-09
+
+### Added
+
+- `LICENSE` file (Apache-2.0)
 
 ## [0.2.6] - 2026-03-04
 
@@ -50,6 +100,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **Dead code** — removed unused `extractPoolFromVolumeHandle` function from `k8s.ts`
+
+## [0.2.5] - 2026-03-04
+
+Release workflow fixes only.
+
+## [0.2.4] - 2026-03-04
+
+Release workflow fixes only.
 
 ## [0.2.2] - 2026-02-19
 
@@ -116,13 +174,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TypeScript strict mode with zero `any` types
 - ESLint + Prettier code quality tooling
 
-[Unreleased]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.2.8...v1.0.0
-[0.2.6]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.2.5...v0.2.6
-[0.2.2]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.2.1...v0.2.2
-[0.2.1]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.1.3...v0.2.0
-[0.1.3]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.1.2...v0.1.3
-[0.1.2]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/privilegedescalation/headlamp-rook-plugin/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/privilegedescalation/headlamp-rook-plugin/releases/tag/v0.1.0
+[Unreleased]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.8...v1.0.0
+[0.2.8]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.7...v0.2.8
+[0.2.7]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.6...v0.2.7
+[0.2.6]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.5...v0.2.6
+[0.2.5]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.2...v0.2.4
+[0.2.2]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.1.3...v0.2.0
+[0.1.3]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/releases/tag/v0.1.0

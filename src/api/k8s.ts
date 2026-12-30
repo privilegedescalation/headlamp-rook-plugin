@@ -1,49 +1,20 @@
 /**
- * Kubernetes type definitions and helper functions for Rook-Ceph resources.
+ * Types for the Kubernetes and Rook-Ceph resources this plugin reads, and helpers
+ * for classifying and formatting them.
  *
- * All K8s resource types are typed at the fields we actually use.
- * External data from the API is validated at the boundary before use.
+ * Only the fields the plugin uses are typed, and all of them are optional where the
+ * API server may omit them.
  */
 
-// ---------------------------------------------------------------------------
-// Provisioner constants (namespace-prefixed — default namespace: rook-ceph)
-// ---------------------------------------------------------------------------
+export const ROOK_CEPH_NAMESPACE = 'rook-ceph';
+export const ROOK_CEPH_API_GROUP = 'ceph.rook.io';
+export const ROOK_CEPH_API_VERSION = 'v1';
 
-export const ROOK_CEPH_NAMESPACE = 'rook-ceph' as const;
-export const ROOK_CEPH_API_GROUP = 'ceph.rook.io' as const;
-export const ROOK_CEPH_API_VERSION = 'v1' as const;
-
-/** RBD (block) provisioner — prefix matches operator namespace */
-export const ROOK_CEPH_RBD_PROVISIONER = `${ROOK_CEPH_NAMESPACE}.rbd.csi.ceph.com` as const;
-/** CephFS provisioner — prefix matches operator namespace */
-export const ROOK_CEPH_CEPHFS_PROVISIONER = `${ROOK_CEPH_NAMESPACE}.cephfs.csi.ceph.com` as const;
-
-/** Returns true if the provisioner string is a known Rook-Ceph provisioner. */
-export function isRookCephProvisioner(provisioner: string): boolean {
-  return (
-    provisioner === ROOK_CEPH_RBD_PROVISIONER ||
-    provisioner === ROOK_CEPH_CEPHFS_PROVISIONER ||
-    // Handle non-default namespaces: ends with .rbd.csi.ceph.com or .cephfs.csi.ceph.com
-    provisioner.endsWith('.rbd.csi.ceph.com') ||
-    provisioner.endsWith('.cephfs.csi.ceph.com')
-  );
-}
+/** Status values understood by Headlamp's StatusLabel. The empty string is neutral. */
+export type Status = 'success' | 'warning' | 'error' | '';
 
 // ---------------------------------------------------------------------------
-// Pod label selectors
-// ---------------------------------------------------------------------------
-
-export const ROOK_OPERATOR_SELECTOR = 'app=rook-ceph-operator';
-export const ROOK_MON_SELECTOR = 'app=rook-ceph-mon';
-export const ROOK_OSD_SELECTOR = 'app=rook-ceph-osd';
-export const ROOK_MGR_SELECTOR = 'app=rook-ceph-mgr';
-export const ROOK_MDS_SELECTOR = 'app=rook-ceph-mds';
-export const ROOK_RGW_SELECTOR = 'app=rook-ceph-rgw';
-export const ROOK_CSI_RBD_SELECTOR = 'app=rook-ceph.rbd.csi.ceph.com-ctrlplugin';
-export const ROOK_CSI_CEPHFS_SELECTOR = 'app=rook-ceph.cephfs.csi.ceph.com-ctrlplugin';
-
-// ---------------------------------------------------------------------------
-// Generic Kubernetes object base shapes
+// Kubernetes object shapes
 // ---------------------------------------------------------------------------
 
 export interface KubeObjectMeta {
@@ -61,173 +32,216 @@ export interface KubeObject {
   metadata: KubeObjectMeta;
 }
 
+/** Headlamp wraps API objects in classes that keep the raw JSON under `jsonData`. */
+export function unwrapKubeObject(item: unknown): unknown {
+  if (item && typeof item === 'object' && 'jsonData' in item) {
+    const { jsonData } = item as { jsonData: unknown };
+    if (jsonData && typeof jsonData === 'object') return jsonData;
+  }
+  return item;
+}
+
+/** Identifies an object within its kind. */
+export function objectKey(item: KubeObject): string {
+  return `${item.metadata.namespace ?? ''}/${item.metadata.name}`;
+}
+
+// ---------------------------------------------------------------------------
+// Provisioners and CSI drivers
+// ---------------------------------------------------------------------------
+
+export type StorageType = 'rbd' | 'cephfs' | 'nfs' | 'bucket' | 'unknown';
+
+const CSI_DRIVER = /^(.+)\.(rbd|cephfs|nfs)\.csi\.ceph\.com$/;
+const BUCKET_PROVISIONER = /^(.+)\.ceph\.rook\.io\/bucket$/;
+
+/**
+ * Splits a Rook provisioner or CSI driver name into the operator namespace it is
+ * prefixed with and the kind of storage it serves. Returns null for anything else.
+ */
+export function parseRookProvisioner(
+  provisioner: string | undefined
+): { namespace: string; type: StorageType } | null {
+  if (!provisioner) return null;
+  const csi = CSI_DRIVER.exec(provisioner);
+  if (csi) return { namespace: csi[1], type: csi[2] as StorageType };
+  const bucket = BUCKET_PROVISIONER.exec(provisioner);
+  if (bucket) return { namespace: bucket[1], type: 'bucket' };
+  return null;
+}
+
+export function isRookCephProvisioner(provisioner: string | undefined): boolean {
+  return parseRookProvisioner(provisioner) !== null;
+}
+
+export function storageTypeOf(provisioner: string | undefined): StorageType {
+  return parseRookProvisioner(provisioner)?.type ?? 'unknown';
+}
+
+const STORAGE_TYPE_LABELS: Record<StorageType, { long: string; short: string }> = {
+  rbd: { long: 'Block (RBD)', short: 'RBD' },
+  cephfs: { long: 'Filesystem (CephFS)', short: 'CephFS' },
+  nfs: { long: 'Filesystem (NFS)', short: 'NFS' },
+  bucket: { long: 'Object bucket', short: 'Bucket' },
+  unknown: { long: 'Unknown', short: '—' },
+};
+
+export function formatStorageType(type: StorageType): string {
+  return STORAGE_TYPE_LABELS[type].long;
+}
+
+/** Short form used in the "Protocol" column shared with other CSI plugins. */
+export function formatProtocol(type: StorageType): string {
+  return STORAGE_TYPE_LABELS[type].short;
+}
+
 // ---------------------------------------------------------------------------
 // CephCluster
 // ---------------------------------------------------------------------------
 
+export interface CephHealthCheck {
+  severity?: string;
+  message?: string;
+}
+
 export interface CephClusterStatusCeph {
-  health?: 'HEALTH_OK' | 'HEALTH_WARN' | 'HEALTH_ERR' | string;
+  health?: string;
+  /** Health checks that are currently raised, keyed by their Ceph code. */
+  details?: Record<string, CephHealthCheck>;
   lastChecked?: string;
   capacity?: {
     bytesAvailable?: number;
     bytesTotal?: number;
     bytesUsed?: number;
-    lastUpdated?: string;
   };
-}
-
-export interface CephClusterStatusStorage {
-  deviceClasses?: Array<{ name: string }>;
-  osd?: { storeType?: Record<string, number> };
-}
-
-export interface CephClusterStatusVersion {
-  image?: string;
-  version?: string;
-}
-
-export interface CephClusterCondition {
-  type: string;
-  status: string;
-  reason?: string;
-  message?: string;
-  lastTransitionTime?: string;
-  lastHeartbeatTime?: string;
-}
-
-export interface CephClusterStatus {
-  phase?: 'Ready' | 'Progressing' | 'Failed' | string;
-  state?: 'Created' | 'Updating' | 'Deleting' | string;
-  message?: string;
-  ceph?: CephClusterStatusCeph;
-  storage?: CephClusterStatusStorage;
-  version?: CephClusterStatusVersion;
-  conditions?: CephClusterCondition[];
-}
-
-export interface CephClusterSpec {
-  cephVersion?: { image?: string; allowUnsupported?: boolean };
-  dataDirHostPath?: string;
-  mon?: { count?: number; allowMultiplePerNode?: boolean };
-  mgr?: { count?: number };
-  dashboard?: { enabled?: boolean; ssl?: boolean };
-  monitoring?: { enabled?: boolean };
-  storage?: {
-    useAllNodes?: boolean;
-    useAllDevices?: boolean;
-    deviceFilter?: string;
-    nodes?: unknown[];
-  };
-  network?: { hostNetwork?: boolean };
-  resources?: Record<string, unknown>;
 }
 
 export interface CephCluster extends KubeObject {
-  spec?: CephClusterSpec;
-  status?: CephClusterStatus;
+  spec?: {
+    external?: { enable?: boolean };
+  };
+  status?: {
+    phase?: string;
+    message?: string;
+    ceph?: CephClusterStatusCeph;
+    storage?: { deviceClasses?: Array<{ name: string }> };
+    version?: { image?: string; version?: string };
+  };
 }
 
-export function healthToStatus(health: string | undefined): 'success' | 'warning' | 'error' {
+export function isExternalCluster(cluster: CephCluster): boolean {
+  return cluster.spec?.external?.enable === true;
+}
+
+export function healthToStatus(health: string | undefined): Status {
   switch (health) {
     case 'HEALTH_OK':
       return 'success';
     case 'HEALTH_WARN':
       return 'warning';
-    default:
+    case 'HEALTH_ERR':
       return 'error';
+    default:
+      return '';
   }
 }
 
-export function phaseToStatus(phase: string | undefined): 'success' | 'warning' | 'error' {
-  switch (phase) {
-    case 'Ready':
-    case 'Bound':
-    case 'Available':
-    case 'Running':
-    case 'Succeeded':
-      return 'success';
-    case 'Progressing':
-    case 'Pending':
-    case 'Released':
-      return 'warning';
-    default:
-      return 'error';
-  }
+const HEALTH_ORDER: Status[] = ['error', 'warning', '', 'success'];
+
+/** Orders clusters so that the ones needing attention come first. */
+export function sortByHealth(clusters: CephCluster[]): CephCluster[] {
+  const rank = (c: CephCluster) => HEALTH_ORDER.indexOf(healthToStatus(c.status?.ceph?.health));
+  return [...clusters].sort((a, b) => rank(a) - rank(b) || (objectKey(a) < objectKey(b) ? -1 : 1));
+}
+
+const PHASE_STATUS: Record<string, Status> = {
+  // Rook resources
+  Ready: 'success',
+  Connected: 'success',
+  Created: 'success',
+  Connecting: 'warning',
+  Progressing: 'warning',
+  Reconciling: 'warning',
+  Updating: 'warning',
+  Upgrading: 'warning',
+  Deleting: 'warning',
+  DeletionIsBlocked: 'warning',
+  ReconcileStopped: 'warning',
+  ReconcileFailed: 'error',
+  Failure: 'error',
+  // PersistentVolumes and claims
+  Bound: 'success',
+  Available: 'success',
+  Pending: 'warning',
+  Released: 'warning',
+  Lost: 'error',
+  Failed: 'error',
+};
+
+/** Maps a resource phase to a status. Phases this plugin does not know stay neutral. */
+export function phaseToStatus(phase: string | undefined): Status {
+  return (phase && PHASE_STATUS[phase]) || '';
 }
 
 // ---------------------------------------------------------------------------
-// CephBlockPool
+// Pools, filesystems and object stores
 // ---------------------------------------------------------------------------
 
-export interface CephBlockPoolSpec {
+export interface PoolSpec {
   failureDomain?: string;
   replicated?: { size?: number; requireSafeReplicaSize?: boolean };
   erasureCoded?: { codingChunks?: number; dataChunks?: number };
-  parameters?: Record<string, string>;
-  mirroring?: { enabled?: boolean };
 }
 
-export interface CephBlockPoolStatus {
-  phase?: string;
-  info?: Record<string, string>;
-  conditions?: CephClusterCondition[];
+/** Rook's CRD defaults fill in `erasureCoded` with zeros on replicated pools. */
+export function isErasureCoded(pool: PoolSpec | undefined): boolean {
+  return (pool?.erasureCoded?.dataChunks ?? 0) > 0;
+}
+
+/** Describes how a pool protects its data, e.g. "3× replicated" or "EC 4+2". */
+export function formatRedundancy(pool: PoolSpec | undefined): string {
+  if (isErasureCoded(pool)) {
+    return `EC ${pool?.erasureCoded?.dataChunks}+${pool?.erasureCoded?.codingChunks ?? 0}`;
+  }
+  const size = pool?.replicated?.size ?? 0;
+  return size > 0 ? `${size}× replicated` : '—';
 }
 
 export interface CephBlockPool extends KubeObject {
-  spec?: CephBlockPoolSpec;
-  status?: CephBlockPoolStatus;
-}
-
-// ---------------------------------------------------------------------------
-// CephFilesystem
-// ---------------------------------------------------------------------------
-
-export interface CephFilesystemSpec {
-  metadataPool?: { replicated?: { size?: number } };
-  dataPools?: Array<{ name?: string; replicated?: { size?: number } }>;
-  metadataServer?: { activeCount?: number; activeStandby?: boolean };
-}
-
-export interface CephFilesystemStatus {
-  phase?: string;
-  conditions?: CephClusterCondition[];
-  info?: Record<string, string>;
+  spec?: PoolSpec & { mirroring?: { enabled?: boolean } };
+  status?: { phase?: string; info?: Record<string, string> };
 }
 
 export interface CephFilesystem extends KubeObject {
-  spec?: CephFilesystemSpec;
-  status?: CephFilesystemStatus;
-}
-
-// ---------------------------------------------------------------------------
-// CephObjectStore
-// ---------------------------------------------------------------------------
-
-export interface CephObjectStoreSpec {
-  metadataPool?: { replicated?: { size?: number } };
-  dataPool?: { replicated?: { size?: number } };
-  gateway?: { port?: number; securePort?: number; instances?: number };
-}
-
-export interface CephObjectStoreEndpoints {
-  insecure?: string[];
-  secure?: string[];
-}
-
-export interface CephObjectStoreStatus {
-  phase?: string;
-  conditions?: CephClusterCondition[];
-  info?: Record<string, string>;
-  endpoints?: CephObjectStoreEndpoints;
+  spec?: {
+    metadataPool?: PoolSpec;
+    dataPools?: Array<PoolSpec & { name?: string }>;
+    metadataServer?: { activeCount?: number; activeStandby?: boolean };
+  };
+  status?: { phase?: string; info?: Record<string, string> };
 }
 
 export interface CephObjectStore extends KubeObject {
-  spec?: CephObjectStoreSpec;
-  status?: CephObjectStoreStatus;
+  spec?: {
+    metadataPool?: PoolSpec;
+    dataPool?: PoolSpec;
+    gateway?: {
+      port?: number;
+      securePort?: number;
+      instances?: number;
+      /** Set when the gateways run outside this cluster. */
+      externalRgwEndpoints?: unknown[];
+    };
+  };
+  status?: {
+    phase?: string;
+    info?: Record<string, string>;
+    endpoints?: { insecure?: string[]; secure?: string[] };
+  };
 }
 
 // ---------------------------------------------------------------------------
-// StorageClass (Rook-Ceph provisioned)
+// StorageClasses
 // ---------------------------------------------------------------------------
 
 export interface RookCephStorageClass extends KubeObject {
@@ -240,44 +254,38 @@ export interface RookCephStorageClass extends KubeObject {
 
 export function isRookCephStorageClass(sc: unknown): sc is RookCephStorageClass {
   if (!sc || typeof sc !== 'object') return false;
-  const obj = sc as Record<string, unknown>;
-  const provisioner = obj['provisioner'];
+  const { provisioner } = sc as { provisioner?: unknown };
   return typeof provisioner === 'string' && isRookCephProvisioner(provisioner);
 }
 
-export function filterRookCephStorageClasses(items: unknown[]): RookCephStorageClass[] {
-  return items.filter(isRookCephStorageClass);
-}
-
-/** Returns 'rbd' or 'cephfs' based on provisioner string, or 'unknown'. */
-export function storageClassType(sc: RookCephStorageClass): 'rbd' | 'cephfs' | 'unknown' {
-  if (sc.provisioner.includes('.rbd.')) return 'rbd';
-  if (sc.provisioner.includes('.cephfs.')) return 'cephfs';
-  return 'unknown';
+/**
+ * The backing store named by StorageClass parameters or CSI volume attributes. RBD
+ * and dynamic CephFS volumes name a pool; bucket classes and statically provisioned
+ * CephFS volumes do not, so those fall back to what they do name, labelled as such.
+ */
+export function backingStore(attributes: Record<string, string> | undefined): string | null {
+  if (!attributes) return null;
+  if (attributes['pool']) return attributes['pool'];
+  if (attributes['objectStoreName']) return `${attributes['objectStoreName']} (object store)`;
+  if (attributes['fsName']) return `${attributes['fsName']} (filesystem)`;
+  return null;
 }
 
 // ---------------------------------------------------------------------------
-// PersistentVolume (Rook-Ceph provisioned)
+// PersistentVolumes and claims
 // ---------------------------------------------------------------------------
-
-export interface RookCsiSpec {
-  driver: string;
-  volumeHandle?: string;
-  volumeAttributes?: Record<string, string>;
-}
-
-export interface ClaimRef {
-  name: string;
-  namespace: string;
-}
 
 export interface PersistentVolumeSpec {
-  csi?: RookCsiSpec;
+  csi?: {
+    driver?: string;
+    volumeHandle?: string;
+    volumeAttributes?: Record<string, string>;
+  };
   capacity?: { storage?: string };
   accessModes?: string[];
   persistentVolumeReclaimPolicy?: string;
   storageClassName?: string;
-  claimRef?: ClaimRef;
+  claimRef?: { name: string; namespace: string };
 }
 
 export interface RookCephPersistentVolume extends KubeObject {
@@ -287,134 +295,100 @@ export interface RookCephPersistentVolume extends KubeObject {
 
 export function isRookCephPersistentVolume(pv: unknown): pv is RookCephPersistentVolume {
   if (!pv || typeof pv !== 'object') return false;
-  const obj = pv as Record<string, unknown>;
-  const spec = obj['spec'] as Record<string, unknown> | undefined;
-  if (!spec) return false;
-  const csi = spec['csi'] as Record<string, unknown> | undefined;
-  const driver = csi?.['driver'];
+  const driver = (pv as { spec?: PersistentVolumeSpec }).spec?.csi?.driver;
   return typeof driver === 'string' && isRookCephProvisioner(driver);
 }
 
-export function filterRookCephPersistentVolumes(items: unknown[]): RookCephPersistentVolume[] {
-  return items.filter(isRookCephPersistentVolume);
+export interface PersistentVolumeClaim extends KubeObject {
+  spec?: { storageClassName?: string; volumeName?: string };
+  status?: { phase?: string };
 }
 
-// ---------------------------------------------------------------------------
-// PersistentVolumeClaim (Rook-Ceph)
-// ---------------------------------------------------------------------------
-
-export interface PVCSpec {
-  storageClassName?: string;
-  accessModes?: string[];
-  resources?: { requests?: { storage?: string } };
-  volumeName?: string;
+/** The provisioner Kubernetes recorded on a claim, present before it is bound. */
+export function claimProvisioner(pvc: PersistentVolumeClaim): string | undefined {
+  const annotations = pvc.metadata.annotations ?? {};
+  return (
+    annotations['volume.kubernetes.io/storage-provisioner'] ??
+    annotations['volume.beta.kubernetes.io/storage-provisioner']
+  );
 }
 
-export interface RookCephPVC extends KubeObject {
-  spec: PVCSpec;
-  status?: {
-    phase?: string;
-    capacity?: { storage?: string };
-    accessModes?: string[];
-  };
-}
-
+/**
+ * Selects the claims backed by Rook-Ceph. A claim that is still Pending has no volume
+ * yet, so the StorageClass and the recorded provisioner count as well as the volume.
+ */
 export function filterRookCephPVCs(
-  pvcs: RookCephPVC[],
-  rookPvs: RookCephPersistentVolume[]
-): RookCephPVC[] {
-  const boundSet = new Set<string>();
-  for (const pv of rookPvs) {
-    const ref = pv.spec.claimRef;
-    if (ref) boundSet.add(`${ref.namespace}/${ref.name}`);
-  }
-  return pvcs.filter(pvc => {
-    const ns = pvc.metadata.namespace ?? '';
-    return boundSet.has(`${ns}/${pvc.metadata.name}`);
-  });
-}
-
-export function findBoundPv(
-  pvc: RookCephPVC,
-  rookPvs: RookCephPersistentVolume[]
-): RookCephPersistentVolume | undefined {
-  const ns = pvc.metadata.namespace ?? '';
-  const name = pvc.metadata.name;
-  return rookPvs.find(pv => pv.spec.claimRef?.namespace === ns && pv.spec.claimRef?.name === name);
+  pvcs: PersistentVolumeClaim[],
+  storageClasses: RookCephStorageClass[],
+  persistentVolumes: RookCephPersistentVolume[]
+): PersistentVolumeClaim[] {
+  const classNames = new Set(storageClasses.map(sc => sc.metadata.name));
+  const claimed = new Set(
+    persistentVolumes.flatMap(({ spec: { claimRef } }) =>
+      claimRef ? [`${claimRef.namespace}/${claimRef.name}`] : []
+    )
+  );
+  return pvcs.filter(
+    pvc =>
+      isRookCephProvisioner(claimProvisioner(pvc)) ||
+      classNames.has(pvc.spec?.storageClassName ?? '') ||
+      claimed.has(objectKey(pvc))
+  );
 }
 
 // ---------------------------------------------------------------------------
-// Pod
+// Pods
 // ---------------------------------------------------------------------------
 
 export interface ContainerStatus {
   name: string;
   ready: boolean;
   restartCount: number;
-  image?: string;
   state?: {
     running?: { startedAt?: string };
-    waiting?: { reason?: string; message?: string };
+    waiting?: { reason?: string };
     terminated?: { exitCode?: number; reason?: string };
   };
 }
 
-export interface PodStatus {
-  phase?: string;
-  conditions?: Array<{ type: string; status: string }>;
-  containerStatuses?: ContainerStatus[];
-}
-
-export interface PodSpec {
-  nodeName?: string;
-}
-
 export interface RookCephPod extends KubeObject {
-  spec?: PodSpec;
-  status?: PodStatus;
+  spec?: { nodeName?: string };
+  status?: {
+    phase?: string;
+    conditions?: Array<{ type: string; status: string }>;
+    containerStatuses?: ContainerStatus[];
+  };
 }
 
 export function isPodReady(pod: RookCephPod): boolean {
   return pod.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True') ?? false;
 }
 
+/** Completed job pods are never "ready", but that is not a problem. */
+export function podStatus(pod: RookCephPod): Status {
+  if (isPodReady(pod) || pod.status?.phase === 'Succeeded') return 'success';
+  return pod.status?.phase === 'Pending' ? 'warning' : 'error';
+}
+
 export function getPodRestarts(pod: RookCephPod): number {
   return pod.status?.containerStatuses?.reduce((sum, c) => sum + c.restartCount, 0) ?? 0;
 }
 
-export function getPodImage(pod: RookCephPod): string {
-  return pod.status?.containerStatuses?.[0]?.image ?? 'unknown';
-}
-
 // ---------------------------------------------------------------------------
-// K8s API list response envelope
-// ---------------------------------------------------------------------------
-
-export interface KubeList<T> {
-  items: T[];
-  metadata?: { resourceVersion?: string };
-}
-
-export function isKubeList(value: unknown): value is KubeList<unknown> {
-  if (!value || typeof value !== 'object') return false;
-  return Array.isArray((value as Record<string, unknown>)['items']);
-}
-
-// ---------------------------------------------------------------------------
-// Utilities
+// Formatting
 // ---------------------------------------------------------------------------
 
 export function formatAge(timestamp: string | undefined): string {
-  if (!timestamp) return 'unknown';
-  const diffMs = Date.now() - new Date(timestamp).getTime();
-  const secs = Math.floor(diffMs / 1000);
+  const created = timestamp ? new Date(timestamp).getTime() : NaN;
+  if (Number.isNaN(created)) return 'unknown';
+  // Clock skew can put a fresh object slightly in the future.
+  const secs = Math.max(0, Math.floor((Date.now() - created) / 1000));
   if (secs < 60) return `${secs}s`;
   const mins = Math.floor(secs / 60);
   if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d`;
+  return `${Math.floor(hours / 24)}d`;
 }
 
 const ACCESS_MODE_ABBREV: Record<string, string> = {
@@ -429,43 +403,43 @@ export function formatAccessModes(modes: string[] | undefined): string {
   return modes.map(m => ACCESS_MODE_ABBREV[m] ?? m).join(', ');
 }
 
+const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+
 export function formatBytes(bytes: number): string {
-  if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(1)} TiB`;
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${bytes} B`;
-}
-
-export function parseStorageToBytes(storage: string): number {
-  const match = /^(\d+(?:\.\d+)?)\s*(Ki|Mi|Gi|Ti|Pi|K|M|G|T|P)?$/.exec(storage.trim());
-  if (!match) return 0;
-  const value = parseFloat(match[1]);
-  const suffix = match[2] ?? '';
-  const multipliers: Record<string, number> = {
-    '': 1,
-    K: 1e3,
-    Ki: 1024,
-    M: 1e6,
-    Mi: 1024 ** 2,
-    G: 1e9,
-    Gi: 1024 ** 3,
-    T: 1e12,
-    Ti: 1024 ** 4,
-    P: 1e15,
-    Pi: 1024 ** 5,
-  };
-  return value * (multipliers[suffix] ?? 1);
-}
-
-/** Returns display label for storage type (rbd → Block, cephfs → Filesystem). */
-export function formatStorageType(type: 'rbd' | 'cephfs' | 'unknown'): string {
-  switch (type) {
-    case 'rbd':
-      return 'Block (RBD)';
-    case 'cephfs':
-      return 'Filesystem (CephFS)';
-    default:
-      return 'Unknown';
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit++;
   }
+  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${BYTE_UNITS[unit]}`;
+}
+
+const QUANTITY = /^(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+)|([KMGTPE]i|[numkMGTPE]))?$/;
+const QUANTITY_SUFFIX: Record<string, number> = {
+  n: 1e-9,
+  u: 1e-6,
+  m: 1e-3,
+  k: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  P: 1e15,
+  E: 1e18,
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+  Pi: 1024 ** 5,
+  Ei: 1024 ** 6,
+};
+
+/** Parses a Kubernetes storage quantity. Returns 0 for input that is not one. */
+export function parseStorageToBytes(quantity: string | undefined): number {
+  const match = QUANTITY.exec(quantity?.trim() ?? '');
+  if (!match) return 0;
+  const [, number, exponent, suffix] = match;
+  const multiplier = exponent ? 10 ** Number(exponent) : suffix ? QUANTITY_SUFFIX[suffix] : 1;
+  return Number(number) * multiplier;
 }

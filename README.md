@@ -1,184 +1,94 @@
 # Headlamp Rook Plugin
 
-[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/package/headlamp/rook/headlamp-rook-plugin)](https://artifacthub.io/packages/headlamp/rook/headlamp-rook-plugin)
-[![CI](https://github.com/privilegedescalation/headlamp-rook-plugin/actions/workflows/ci.yaml/badge.svg)](https://github.com/privilegedescalation/headlamp-rook-plugin/actions/workflows/ci.yaml)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/headlamp-rook)](https://artifacthub.io/packages/headlamp/headlamp-rook/headlamp-rook-plugin)
+[![CI](https://github.com/farhoodlabs/headlamp-rook-plugin/actions/workflows/ci.yaml/badge.svg)](https://github.com/farhoodlabs/headlamp-rook-plugin/actions/workflows/ci.yaml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A [Headlamp](https://headlamp.dev/) plugin that surfaces [Rook-Ceph](https://rook.io/) cluster health, storage resources, and CSI driver status directly in the Headlamp UI.
+A [Headlamp](https://headlamp.dev/) plugin that shows the health, storage resources and CSI drivers of a [Rook-Ceph](https://rook.io/) deployment. It only reads; it never changes anything in the cluster.
 
-**[Installation](#installing) | [Features](#what-it-does) | [Security](#rbac--security-setup) | [Development](#development)**
+## What it adds
 
-## What It Does
+A **Rook** section in the sidebar:
 
-Adds a **Rook-Ceph** top-level sidebar section to Headlamp with full cluster observability:
+| Page | Shows |
+| --- | --- |
+| Overview | Cluster health with the Ceph health checks behind it, capacity, daemon health, claims that are not bound, and a summary of all storage resources |
+| Block Pools | `CephBlockPool` resources with phase, redundancy, failure domain and mirroring |
+| Filesystems | `CephFilesystem` resources with their metadata servers and pools |
+| Object Stores | `CephObjectStore` resources with their gateways and endpoints |
+| Storage Classes | StorageClasses with a Rook provisioner: RBD, CephFS, NFS and object buckets |
+| Volumes | PersistentVolumes with a Rook CSI driver |
+| Pods | Every Rook-Ceph daemon, grouped by role, including which expected ones are missing |
 
-### Main Views
+Additions to Headlamp's own pages:
 
-- **Overview Dashboard** — CephCluster health (HEALTH_OK/WARN/ERR), cluster capacity bar, storage resource counts (block pools, filesystems, object stores, PVs), daemon pod health summary, non-Bound PVC alerts
-- **Block Pools** — table of CephBlockPool resources with phase, replication factor, failure domain, and mirroring status; click a row for a slide-in detail panel
-- **Pods** — all Rook-Ceph daemon pods grouped by role (Operator, MON, MGR, OSD, CSI RBD, CSI CephFS) with ready/total counts and restart counts
+- **Storage Classes** and **Persistent Volumes** tables get *Protocol* and *Pool* columns, and *Cluster* for StorageClasses. Other CSI plugins use the same column names, so a mixed cluster shares them.
+- **PersistentVolumeClaim** and **PersistentVolume** details show the driver, pool, volume handle and CSI attributes.
+- **Pod** details show which Ceph daemon the pod runs.
 
-### Integrated Features (Native Headlamp Views)
+## Requirements
 
-- **StorageClass columns** — adds Rook Type (Block/Filesystem), Pool, and Cluster ID columns to the native `/storage-classes` table for Rook-Ceph StorageClasses; `—` for non-Rook rows
-- **PV columns** — adds Rook Type and Pool columns to the native `/persistent-volumes` table
-- **PVC Detail Injection** — Rook-Ceph section automatically injected into Headlamp's PVC detail view (driver, type, pool, volume handle, PV name)
-- **PV Detail Injection** — Rook-Ceph section injected into PV detail view with full CSI volume attributes
-- **Pod Detail Injection** — Ceph daemon role badge (Operator, MON, OSD, MGR, etc.) injected into matching Pod detail pages
-- **App Bar Badge** — cluster health badge (`rook-ceph: HEALTH_OK`) in top nav bar, color-coded; hidden when no CephCluster is present
+- Headlamp 0.26 or later
+- Rook 1.12 or later, in any namespace
 
-### Data Sources
-
-- **CephCluster, CephBlockPool, CephFilesystem, CephObjectStore** CRDs fetched via `ApiProxy.request` from `ceph.rook.io/v1`
-- **StorageClasses, PVs, PVCs** fetched via Headlamp's `K8s.ResourceClasses` hooks (live watch)
-- **Daemon pods** (operator, mon, osd, mgr, csi-rbdplugin-provisioner, csi-cephfsplugin-provisioner) fetched via label selector
-
-The plugin is **read-only** — no write operations.
-
-## Prerequisites
-
-| Requirement     | Minimum version |
-|----------------|-----------------|
-| Headlamp        | v0.20+          |
-| Rook            | v1.12+          |
-| Ceph            | v17 (Quincy)+   |
-| Kubernetes      | v1.24+          |
-
-Rook-Ceph must be deployed in the `rook-ceph` namespace with standard labels. The CephCluster, CephBlockPool, CephFilesystem, and CephObjectStore CRDs (`ceph.rook.io/v1`) must be installed.
+Clusters are found by their `CephCluster` resource. External clusters are supported.
 
 ## Installing
 
-Browse the Headlamp Plugin Manager (Settings → Plugins → Catalog) and install **headlamp-rook-plugin** directly.
+In Headlamp, open the Plugin Catalog and install **Rook Plugin**. The catalog lists only official plugins by default, so turn off "Only official plugins" in its settings first.
 
+To install it by hand, unpack the archive from the [latest release](https://github.com/farhoodlabs/headlamp-rook-plugin/releases/latest) into Headlamp's plugin directory. See Headlamp's guide to [deploying plugins](https://headlamp.dev/docs/latest/development/plugins/building).
 
+### Permissions
 
-> See [Plugin Installation Policy](https://git.farh.net/privilegedescalation/privilegedescalation.com/wiki/Plugin-Installation-Policy) for approved installation methods.
-
-## RBAC & Security Setup
-
-The plugin reads Rook-Ceph CRDs and Kubernetes resources. Your Headlamp service account needs:
+The plugin acts with the permissions of the user who is signed in to Headlamp. It needs to read these resources:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: headlamp-rook-ceph-reader
+  name: headlamp-rook-reader
 rules:
-  # Rook-Ceph CRDs
   - apiGroups: ["ceph.rook.io"]
-    resources:
-      - cephclusters
-      - cephblockpools
-      - cephfilesystems
-      - cephobjectstores
-    verbs: ["get", "list", "watch"]
-  # Native K8s resources
-  - apiGroups: [""]
-    resources:
-      - pods
-      - persistentvolumes
-      - persistentvolumeclaims
+    resources: ["cephclusters", "cephblockpools", "cephfilesystems", "cephobjectstores"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["storage.k8s.io"]
     resources: ["storageclasses"]
     verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: headlamp-rook-ceph-reader
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: headlamp-rook-ceph-reader
-subjects:
-  - kind: ServiceAccount
-    name: headlamp
-    namespace: <your-namespace>
+  - apiGroups: [""]
+    resources: ["persistentvolumes", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
 ```
+
+Reading pods is only needed in the namespaces Rook runs in, so a RoleBinding there is enough:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: headlamp-rook-pods
+  namespace: rook-ceph
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+```
+
+Anything the user may not read is reported on the page, and the rest still works.
 
 ## Troubleshooting
 
-| Symptom | Likely Cause | Quick Fix |
-| ------- | ------------ | --------- |
-| **Plugin not in sidebar** | Plugin not installed or needs browser refresh | Hard refresh (Cmd+Shift+R / Ctrl+Shift+F5) |
-| **No CephCluster data** | CRDs not installed or RBAC insufficient | Verify `kubectl get cephclusters -n rook-ceph` works |
-| **Block Pools empty** | No CephBlockPool resources | Check `kubectl get cephblockpools -n rook-ceph` |
-| **App bar badge missing** | No CephCluster present | Verify rook-ceph is deployed with a CephCluster resource |
-| **StorageClass columns not showing** | Rook provisioner not matching | Verify SC provisioner ends in `.rbd.csi.ceph.com` or `.cephfs.csi.ceph.com` |
+| Symptom | Likely cause |
+| --- | --- |
+| No **Rook** entry in the sidebar | The plugin is not installed, or the page needs a hard refresh |
+| "Rook-Ceph Not Detected" | There is no `CephCluster` in the cluster: `kubectl get cephclusters -A` |
+| "Some data could not be loaded" | The named resource could not be read. Check the permissions above |
+| No Rook values in the StorageClass columns | The provisioner is not Rook's. It should end in `.rbd.csi.ceph.com`, `.cephfs.csi.ceph.com`, `.nfs.csi.ceph.com` or `.ceph.rook.io/bucket` |
 
-## Development
+## Contributing
 
-### Prerequisites
-
-- Node.js 20+
-- npm
-
-### Setup
-
-```bash
-git clone https://github.com/privilegedescalation/headlamp-rook-plugin.git
-cd headlamp-rook-plugin
-npm install
-```
-
-### Commands
-
-```bash
-npm start          # dev server with hot reload
-npm run build      # production build
-npm run package    # package for headlamp
-npm run tsc        # TypeScript type check (no emit)
-npm run lint       # ESLint
-npm test           # vitest run
-npm run test:watch # vitest watch mode
-```
-
-### Architecture
-
-```
-src/
-├── index.tsx                          # Plugin entry: registerRoute, registerSidebarEntry, etc.
-├── api/
-│   ├── k8s.ts                         # Types + filtering helpers (ceph.rook.io/v1)
-│   └── RookCephDataContext.tsx         # Shared React context provider
-└── components/
-    ├── OverviewPage.tsx                # Dashboard: health, capacity, resource counts
-    ├── BlockPoolsPage.tsx              # CephBlockPool table + detail panel
-    ├── StorageClassesPage.tsx          # Rook-Ceph StorageClass table
-    ├── VolumesPage.tsx                 # Rook-Ceph PV table + detail panel
-    ├── PodsPage.tsx                    # Daemon pods grouped by role
-    ├── ClusterStatusCard.tsx           # Reusable cluster health + capacity card
-    ├── AppBarClusterBadge.tsx          # App bar health badge
-    ├── PVCDetailSection.tsx            # Injected into Headlamp PVC detail view
-    ├── PVDetailSection.tsx             # Injected into Headlamp PV detail view
-    ├── CephPodDetailSection.tsx        # Injected into Headlamp Pod detail view
-    └── integrations/
-        └── StorageClassColumns.tsx     # Column processors for SC + PV tables
-```
-
-### Testing
-
-```bash
-npm test        # runs all unit tests
-npm run tsc     # must exit 0
-```
-
-Mock pattern for headlamp APIs:
-
-```typescript
-vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
-  ApiProxy: { request: vi.fn().mockResolvedValue({ items: [] }) },
-  K8s: {
-    ResourceClasses: {
-      StorageClass: { useList: vi.fn(() => [[], null]) },
-      PersistentVolume: { useList: vi.fn(() => [[], null]) },
-      PersistentVolumeClaim: { useList: vi.fn(() => [[], null]) },
-    },
-  },
-}));
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and how releases are made, and [docs/architecture/adr](docs/architecture/adr/README.md) for the design decisions.
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE) for details.
+[Apache-2.0](LICENSE)
