@@ -1,0 +1,74 @@
+version: "1.1.0"
+name: headlamp-rook-plugin
+displayName: Rook Plugin
+logoPath: logo.svg
+createdAt: "2026-12-30T13:28:26Z"
+digest: 008faf6970dd6219a6532af130b1d53ba5fa6d47ca1d5d4ce6501bc9b60eeb7e
+description: Headlamp plugin for Rook-Ceph cluster visibility — CephCluster health, pool status, CSI driver monitoring, and native Headlamp StorageClass/PV integrations.
+license: Apache-2.0
+homeURL: https://github.com/farhoodlabs/headlamp-rook-plugin
+keywords:
+  - rook
+  - ceph
+  - storage
+  - csi
+  - headlamp
+  - kubernetes
+links:
+  - name: source
+    url: https://github.com/farhoodlabs/headlamp-rook-plugin
+  - name: support
+    url: https://github.com/farhoodlabs/headlamp-rook-plugin/issues
+maintainers:
+  - name: farhoodlabs
+    email: farhoodlabs@users.noreply.github.com
+provider:
+  name: farhoodlabs
+# Written by scripts/prepare_release.py from CHANGELOG.md
+changes:
+  - kind: added
+    description: "Health checks — the Overview lists the Ceph health checks behind a warning or error, and when health was last checked"
+  - kind: added
+    description: "All daemons — the Pods page and Daemon Health cover MDS, RGW, NFS, mirroring, CSI node plugins, the CSI operator, exporters, crash collectors and OSD prepare jobs, and name expected daemons that are missing"
+  - kind: added
+    description: "Any namespace — clusters are found in every namespace instead of only in rook-ceph, and external clusters are recognised"
+  - kind: added
+    description: "Bucket and NFS classes — StorageClasses for object buckets and CephFS over NFS are listed and labelled"
+  - kind: added
+    description: "Links — pods, nodes, volumes, claims, StorageClasses and Rook resources link to their Headlamp pages"
+  - kind: added
+    description: "Sorting, search and filters in the plugin's tables"
+  - kind: changed
+    description: "Live data — Ceph resources and pods update as they change, so the Refresh button is gone"
+  - kind: changed
+    description: "Fewer requests — lists are cached and loaded in parallel, and a claim's page reads one volume instead of making 20 requests"
+  - kind: changed
+    description: "Redundancy — pools show \"3× replicated\" or \"EC 4+2\" instead of a replica count"
+  - kind: changed
+    description: "Minimum Headlamp version is now 0.26"
+  - kind: changed
+    description: "Repository moved to farhoodlabs/headlamp-rook-plugin"
+  - kind: removed
+    description: "App bar badge — the cluster health badge in the top bar"
+  - kind: fixed
+    description: "Dark theme — detail panels were white with near-white text"
+  - kind: fixed
+    description: "Keyboard access — detail panels take focus, close on Escape and return focus"
+  - kind: fixed
+    description: "Capacity bar highlighted the free space instead of the used space"
+  - kind: fixed
+    description: "Errors — a failed or forbidden request is reported instead of looking like a missing cluster"
+  - kind: fixed
+    description: "Pending claims — claims waiting for a volume are shown; they were always left out"
+  - kind: fixed
+    description: "Replicated pools no longer show an \"Erasure Coding\" section full of zeros"
+  - kind: fixed
+    description: "Status colours — unknown phases are neutral instead of red, and external clusters (Connected) are green"
+  - kind: fixed
+    description: "Shared table columns keep the settings of the plugin that added them first, and no longer fail when that column has no custom rendering"
+
+annotations:
+  headlamp/plugin/archive-url: "https://github.com/farhoodlabs/headlamp-rook-plugin/releases/download/v1.1.0/headlamp-rook-plugin-1.1.0.tar.gz"
+  headlamp/plugin/archive-checksum: sha256:008faf6970dd6219a6532af130b1d53ba5fa6d47ca1d5d4ce6501bc9b60eeb7e
+  headlamp/plugin/distro-compat: "in-cluster,web,docker-desktop,desktop"
+  headlamp/plugin/version-compat: ">=0.26"

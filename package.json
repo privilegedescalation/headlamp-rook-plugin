@@ -1,6 +1,6 @@
 {
   "name": "rook",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Headlamp plugin for Rook-Ceph cluster visibility and CSI driver monitoring",
   "repository": {
     "type": "git",
