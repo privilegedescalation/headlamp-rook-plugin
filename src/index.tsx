@@ -7,6 +7,7 @@ import {
   registerSidebarEntry,
 } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
+import { ResourceScope } from './api/ClusterScope';
 import { RookCephDataProvider } from './api/RookCephDataContext';
 import BlockPoolsPage from './components/BlockPoolsPage';
 import CephPodDetailSection from './components/CephPodDetailSection';
@@ -122,11 +123,23 @@ for (const { id, label, title, path, icon, Page } of PAGES) {
 registerDetailsViewSection(({ resource }) => {
   switch (resource?.kind) {
     case 'PersistentVolumeClaim':
-      return <PVCDetailSection resource={resource} />;
+      return (
+        <ResourceScope resource={resource}>
+          <PVCDetailSection resource={resource} />
+        </ResourceScope>
+      );
     case 'PersistentVolume':
-      return <PVDetailSection resource={resource} />;
+      return (
+        <ResourceScope resource={resource}>
+          <PVDetailSection resource={resource} />
+        </ResourceScope>
+      );
     case 'Pod':
-      return <CephPodDetailSection resource={resource} />;
+      return (
+        <ResourceScope resource={resource}>
+          <CephPodDetailSection resource={resource} />
+        </ResourceScope>
+      );
     default:
       return null;
   }

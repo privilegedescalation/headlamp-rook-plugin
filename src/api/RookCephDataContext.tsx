@@ -8,6 +8,7 @@
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React, { createContext, useContext, useMemo } from 'react';
+import { ClusterScope, useSourceCluster } from './ClusterScope';
 import { DaemonGroup, expectedDaemons, groupDaemons } from './daemons';
 import {
   CephBlockPool,
@@ -121,24 +122,41 @@ export function rookNamespaces(
 }
 
 export function RookCephDataProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <ClusterScope>
+      <ClusterData>{children}</ClusterData>
+    </ClusterScope>
+  );
+}
+function ClusterData({ children }: React.PropsWithChildren) {
+  const cluster = useSourceCluster();
   const { StorageClass, PersistentVolume, PersistentVolumeClaim: Claim, Pod } = K8s.ResourceClasses;
 
-  const clusters = useLoadedList<CephCluster>('cephclusters', CephClusterResource.useList());
+  const clusters = useLoadedList<CephCluster>(
+    'cephclusters',
+    CephClusterResource.useList({ cluster })
+  );
   const blockPools = useLoadedList<CephBlockPool>(
     'cephblockpools',
-    CephBlockPoolResource.useList()
+    CephBlockPoolResource.useList({ cluster })
   );
   const filesystems = useLoadedList<CephFilesystem>(
     'cephfilesystems',
-    CephFilesystemResource.useList()
+    CephFilesystemResource.useList({ cluster })
   );
   const objectStores = useLoadedList<CephObjectStore>(
     'cephobjectstores',
-    CephObjectStoreResource.useList()
+    CephObjectStoreResource.useList({ cluster })
   );
-  const allClasses = useLoadedList<unknown>('storageclasses', StorageClass.useList());
-  const allVolumes = useLoadedList<unknown>('persistentvolumes', PersistentVolume.useList());
-  const allClaims = useLoadedList<PersistentVolumeClaim>('persistentvolumeclaims', Claim.useList());
+  const allClasses = useLoadedList<unknown>('storageclasses', StorageClass.useList({ cluster }));
+  const allVolumes = useLoadedList<unknown>(
+    'persistentvolumes',
+    PersistentVolume.useList({ cluster })
+  );
+  const allClaims = useLoadedList<PersistentVolumeClaim>(
+    'persistentvolumeclaims',
+    Claim.useList({ cluster })
+  );
 
   const storageClasses = useMemo(
     () => allClasses.items.filter(isRookCephStorageClass),
@@ -157,7 +175,7 @@ export function RookCephDataProvider({ children }: { children: React.ReactNode }
     () => rookNamespaces(clusters.items, storageClasses),
     [clusters.items, storageClasses]
   );
-  const pods = useLoadedList<RookCephPod>('pods', Pod.useList({ namespace: namespaces }));
+  const pods = useLoadedList<RookCephPod>('pods', Pod.useList({ cluster, namespace: namespaces }));
 
   const lists: LoadedList<unknown>[] = [
     clusters,
