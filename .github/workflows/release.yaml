@@ -11,24 +11,23 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
 
 concurrency: release
 
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      VERSION: ${{ inputs.version }}
-      GH_TOKEN: ${{ github.token }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check that this version can be released
         run: |
@@ -58,9 +57,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test
-        run: pnpm run lint && pnpm run tsc && pnpm test
-
       - name: Set the version
         run: python3 scripts/prepare_release.py version "$VERSION" --notes release-notes.md
 
@@ -70,26 +66,59 @@ jobs:
           pnpm run package
           archive="headlamp-rook-plugin-$VERSION.tar.gz"
           mv "rook-$VERSION.tar.gz" "$archive"
-          tar -tzf "$archive" | grep -q '/main.js$'
           python3 scripts/prepare_release.py checksum "$archive"
-          python3 scripts/validate_artifacthub.py
-          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+          bash scripts/check.sh "$archive"
+
+      - name: Save verified release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            headlamp-rook-plugin-*.tar.gz
+            release-notes.md
+            package.json
+            artifacthub-pkg.yml
+
+  publish:
+    needs: verify
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Preserve the previous catalog version
+        run: |
+          previous=$(jq -r .version package.json)
+          mkdir -p "versions/$previous"
+          cp artifacthub-pkg.yml README.md logo.svg "versions/$previous/"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified
 
       - name: Commit and tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "release/v$VERSION"
-          git commit -m "release: v$VERSION" package.json artifacthub-pkg.yml
+          git add package.json artifacthub-pkg.yml versions
+          git commit -m "release: v$VERSION"
           git tag "v$VERSION"
-          git push origin "release/v$VERSION" "v$VERSION"
+          git push --atomic origin "release/v$VERSION" "v$VERSION"
 
       - name: Create the GitHub release
-        run: gh release create "v$VERSION" "$ARCHIVE" --title "v$VERSION" --notes-file release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" "headlamp-rook-plugin-$VERSION.tar.gz" --verify-tag --title "v$VERSION" --notes-file release-notes.md
 
       # ArtifactHub picks the version up once this is merged. Use a merge commit, so that
       # the tag stays reachable from main.
       - name: Open the pull request for main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh pr create --base main --head "release/v$VERSION" --title "release: v$VERSION" \
             --body "Publishes v$VERSION on ArtifactHub. Merge with a merge commit." ||

@@ -9,6 +9,7 @@ import {
   storageTypeOf,
 } from '../api/k8s';
 import { useRookCephContext } from '../api/RookCephDataContext';
+import { useRookTranslation } from '../i18n';
 import InfoSection from './common/InfoSection';
 import { StorageClassLink } from './common/links';
 import ResourceListPage from './common/ResourceListPage';
@@ -31,33 +32,48 @@ export function countVolumesByClass(volumes: RookCephPersistentVolume[]): Map<st
   return counts;
 }
 
-function StorageClassDetails({ sc, volumes }: { sc: RookCephStorageClass; volumes?: VolumeCount }) {
+function StorageClassDetails({
+  sc,
+  volumes,
+}: {
+  sc: RookCephStorageClass;
+  volumes?: VolumeCount | null;
+}) {
+  const t = useRookTranslation();
   return (
     <>
-      <SectionBox title="Storage Class">
+      <SectionBox title={t('Storage Class')}>
         <NameValueTable
           rows={[
-            { name: 'Name', value: <StorageClassLink name={sc.metadata.name} /> },
-            { name: 'Type', value: formatStorageType(storageTypeOf(sc.provisioner)) },
-            { name: 'Provisioner', value: sc.provisioner },
-            { name: 'Reclaim Policy', value: sc.reclaimPolicy ?? '—' },
-            { name: 'Volume Binding Mode', value: sc.volumeBindingMode ?? '—' },
+            { name: t('Name'), value: <StorageClassLink name={sc.metadata.name} /> },
+            { name: t('Type'), value: formatStorageType(storageTypeOf(sc.provisioner)) },
+            { name: t('Provisioner'), value: sc.provisioner },
+            { name: t('Reclaim Policy'), value: sc.reclaimPolicy ?? '—' },
+            { name: t('Volume Binding Mode'), value: sc.volumeBindingMode ?? '—' },
             {
-              name: 'Volume Expansion',
+              name: t('Volume Expansion'),
               value: sc.allowVolumeExpansion ? 'Allowed' : 'Not allowed',
             },
-            { name: 'Volumes', value: `${volumes?.total ?? 0} (${volumes?.bound ?? 0} bound)` },
-            { name: 'Age', value: formatAge(sc.metadata.creationTimestamp) },
+            {
+              name: t('Volumes'),
+              value:
+                volumes === null
+                  ? 'Unavailable'
+                  : `${volumes?.total ?? 0} (${volumes?.bound ?? 0} bound)`,
+            },
+            { name: t('Age'), value: formatAge(sc.metadata.creationTimestamp) },
           ]}
         />
       </SectionBox>
-      <InfoSection title="Parameters" info={sc.parameters} />
+      <InfoSection title={t('Parameters')} info={sc.parameters} />
     </>
   );
 }
 
 export default function StorageClassesPage() {
-  const { storageClasses, persistentVolumes } = useRookCephContext();
+  const { storageClasses, persistentVolumes, errors, pending } = useRookCephContext();
+  const unavailable =
+    pending.includes('persistentvolumes') || errors.some(e => e.resource === 'persistentvolumes');
   const volumeCounts = useMemo(() => countVolumesByClass(persistentVolumes), [persistentVolumes]);
   const columns = useMemo<RookTableColumn<RookCephStorageClass>[]>(
     () => [
@@ -66,10 +82,13 @@ export default function StorageClassesPage() {
       { label: 'Pool', value: sc => backingStore(sc.parameters) ?? '—' },
       { label: 'Reclaim', value: sc => sc.reclaimPolicy ?? '—' },
       { label: 'Expansion', value: sc => (sc.allowVolumeExpansion ? 'Yes' : 'No') },
-      { label: 'Volumes', value: sc => volumeCounts.get(sc.metadata.name)?.total ?? 0 },
+      {
+        label: 'Volumes',
+        value: sc => (unavailable ? 'Unavailable' : volumeCounts.get(sc.metadata.name)?.total ?? 0),
+      },
       ageColumn(),
     ],
-    [volumeCounts]
+    [volumeCounts, unavailable]
   );
   return (
     <ResourceListPage
@@ -79,7 +98,10 @@ export default function StorageClassesPage() {
       emptyMessage="No StorageClasses with a Rook-Ceph provisioner found."
       columns={columns}
       renderDetails={sc => (
-        <StorageClassDetails sc={sc} volumes={volumeCounts.get(sc.metadata.name)} />
+        <StorageClassDetails
+          sc={sc}
+          volumes={unavailable ? null : volumeCounts.get(sc.metadata.name)}
+        />
       )}
     />
   );

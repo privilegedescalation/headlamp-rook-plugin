@@ -119,6 +119,7 @@ export interface CephClusterStatusCeph {
 export interface CephCluster extends KubeObject {
   spec?: {
     external?: { enable?: boolean };
+    healthCheck?: { daemonHealth?: { status?: { disabled?: boolean; interval?: string } } };
   };
   status?: {
     phase?: string;
@@ -285,7 +286,7 @@ export interface PersistentVolumeSpec {
   accessModes?: string[];
   persistentVolumeReclaimPolicy?: string;
   storageClassName?: string;
-  claimRef?: { name: string; namespace: string };
+  claimRef?: { name: string; namespace: string; uid?: string };
 }
 
 export interface RookCephPersistentVolume extends KubeObject {
@@ -323,17 +324,25 @@ export function filterRookCephPVCs(
   persistentVolumes: RookCephPersistentVolume[]
 ): PersistentVolumeClaim[] {
   const classNames = new Set(storageClasses.map(sc => sc.metadata.name));
-  const claimed = new Set(
-    persistentVolumes.flatMap(({ spec: { claimRef } }) =>
-      claimRef ? [`${claimRef.namespace}/${claimRef.name}`] : []
-    )
-  );
-  return pvcs.filter(
-    pvc =>
-      isRookCephProvisioner(claimProvisioner(pvc)) ||
-      classNames.has(pvc.spec?.storageClassName ?? '') ||
-      claimed.has(objectKey(pvc))
-  );
+  const volumes = new Map(persistentVolumes.map(pv => [pv.metadata.name, pv]));
+  return pvcs.filter(pvc => {
+    const name = pvc.spec?.volumeName;
+    if (name) {
+      const pv = volumes.get(name);
+      if (!pv || pv.status?.phase === 'Released') return false;
+      const ref = pv.spec.claimRef;
+      return (
+        !ref ||
+        (ref.name === pvc.metadata.name &&
+          ref.namespace === pvc.metadata.namespace &&
+          (!ref.uid || !pvc.metadata.uid || ref.uid === pvc.metadata.uid))
+      );
+    }
+    const provisioner = claimProvisioner(pvc);
+    return provisioner
+      ? isRookCephProvisioner(provisioner)
+      : classNames.has(pvc.spec?.storageClassName ?? '');
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -366,6 +375,13 @@ export function isPodReady(pod: RookCephPod): boolean {
 
 /** Completed job pods are never "ready", but that is not a problem. */
 export function podStatus(pod: RookCephPod): Status {
+  if (pod.metadata.labels?.app === 'rook-ceph-osd-prepare') {
+    return pod.status?.phase === 'Succeeded'
+      ? 'success'
+      : pod.status?.phase === 'Failed'
+      ? 'error'
+      : 'warning';
+  }
   if (isPodReady(pod) || pod.status?.phase === 'Succeeded') return 'success';
   return pod.status?.phase === 'Pending' ? 'warning' : 'error';
 }

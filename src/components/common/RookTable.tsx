@@ -1,6 +1,7 @@
 import { SimpleTable, Table } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React, { useMemo } from 'react';
 import { formatAge, KubeObject } from '../../api/k8s';
+import { useRookTranslation } from '../../i18n';
 
 export interface RookTableColumn<T> {
   label: string;
@@ -27,21 +28,23 @@ interface RookTableProps<T> {
 
 /** A sortable table for the few rows of a section on a larger page. */
 export function CompactTable<T extends KubeObject>({ columns, data }: RookTableProps<T>) {
+  const t = useRookTranslation();
   const tableColumns = useMemo(
     () =>
       columns.map(({ label, value, render, width }) => ({
-        label,
+        label: t(label),
         getter: render ?? value,
         sort: (item: T) => value(item),
         gridTemplate: width ?? 1,
       })),
-    [columns]
+    [columns, t]
   );
   return <SimpleTable columns={tableColumns} data={data} />;
 }
 
 /** A table that can be sorted, searched and filtered, for pages that list everything. */
 export default function RookTable<T extends KubeObject>({ columns, data }: RookTableProps<T>) {
+  const t = useRookTranslation();
   const tableColumns = useMemo(
     () =>
       columns.map(({ label, value, render, width }) => {
@@ -49,7 +52,7 @@ export default function RookTable<T extends KubeObject>({ columns, data }: RookT
         const searchable = !(render && data.length > 0 && typeof value(data[0]) === 'number');
         return {
           id: label,
-          header: label,
+          header: t(label),
           accessorFn: value,
           gridTemplate: width ?? 1,
           enableGlobalFilter: searchable,
@@ -59,7 +62,7 @@ export default function RookTable<T extends KubeObject>({ columns, data }: RookT
           }),
         };
       }),
-    [columns, data]
+    [columns, data, t]
   );
   return <Table columns={tableColumns} data={data} enableFacetedValues />;
 }

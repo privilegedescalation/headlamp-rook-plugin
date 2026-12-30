@@ -21,8 +21,9 @@ This project uses the [Nygard-style ADR format](https://cognitect.com/blog/2011/
 | [001](001-react-context-state.md) | React Context for Centralized Rook-Ceph State | Accepted, fetching superseded by 005 | 2026-03-05 |
 | [002](002-extract-json-data.md) | extractJsonData() Pattern for KubeObject Unwrapping | Accepted | 2026-03-05 |
 | [003](003-common-components-only.md) | Strictly CommonComponents Only (No Direct MUI) | Accepted | 2026-03-05 |
-| [004](004-read-only-cluster-scope.md) | Read-Only Plugin with Cluster-Wide RBAC Scope | Accepted | 2026-03-05 |
+| [004](004-read-only-cluster-scope.md) | Read-Only Plugin with Cluster-Wide RBAC Scope | Scope updated by 006 | 2026-03-05 |
 | [005](005-headlamp-list-hooks.md) | Headlamp List Hooks for All Data | Accepted | 2026-12-30 |
+| [006](006-scoped-reads.md) | Scope reads to the active cluster and page | Accepted | 2026-12-30 |
 
 ## Creating New ADRs
 

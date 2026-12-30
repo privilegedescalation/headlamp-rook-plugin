@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+### Added
+
+- Select a Kubernetes cluster when several are active in Headlamp
+- See when the last Ceph report is old or checks are paused, and reload the page to reconnect watches
+- Copy object store endpoints and use Spanish translations for page headings, controls and table labels
+- Preserve previous releases in Artifact Hub and show the plugin logo
+
+### Fixed
+
+- Report daemon readiness per Ceph namespace, retain readable results after partial failures and distinguish incomplete discovery from missing pods
+- Load only the lists a page uses and keep storage counts unavailable until their sources can be read
+- Match claims to the correct volume and cluster, and close details when a watched object is replaced
+- Show passive MDS standby mode, incomplete preparation jobs and setup guidance for an empty cluster list
+- Verify the exact packaged files, checksum, catalog metadata and CI thresholds before publishing
+
 ## [1.1.0] - 2026-12-30
 
 ### Added
@@ -176,7 +193,8 @@ Release workflow fixes only.
 - TypeScript strict mode with zero `any` types
 - ESLint + Prettier code quality tooling
 
-[Unreleased]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.0...v1.0.1

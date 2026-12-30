@@ -10,6 +10,9 @@ async function renderOverview(objects = deployment, failures?: ApiFailures) {
   fakeApi(objects, failures);
   const view = renderPage(<OverviewPage />);
   await screen.findByRole('heading', { name: 'Rook-Ceph Overview' });
+  await waitFor(() =>
+    expect(screen.queryByRole('progressbar', { name: 'Loading Rook-Ceph data' })).toBeNull()
+  );
   return view;
 }
 
@@ -69,8 +72,12 @@ describe('OverviewPage', () => {
     expect(within(pool).getByText('EC 4+2')).toBeInTheDocument();
   });
 
-  it('suggests installing Rook only when there is no cluster', async () => {
-    await renderOverview({ '/api/v1/namespaces/rook-ceph/pods': [] });
+  it('distinguishes an empty cluster list from install guidance', async () => {
+    await renderOverview({
+      ...deployment,
+      [CEPH_API + '/cephclusters']: [],
+      '/api/v1/namespaces/rook-ceph/pods': [],
+    });
     expect(screen.getByText('No CephCluster found')).toBeInTheDocument();
     expect(screen.queryByText('Daemon Health')).not.toBeInTheDocument();
   });

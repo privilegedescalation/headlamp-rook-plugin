@@ -45,13 +45,15 @@ describe('PodsPage', () => {
   });
 
   it('distinguishes having no pods from not being able to list them', async () => {
-    await renderPods({ '/apis/ceph.rook.io/v1/cephclusters': [], [PODS]: [] });
+    await renderPods({ ...deployment, '/apis/ceph.rook.io/v1/cephclusters': [], [PODS]: [] });
     expect(screen.getByText('No Rook-Ceph pods found.')).toBeInTheDocument();
   });
 
   it('reports a failed pod list', async () => {
     await renderPods(deployment, { [PODS]: 403 });
-    expect(rowValue('pods')).toHaveTextContent('You do not have permission to list pods');
+    expect(rowValue('pods / rook-ceph')).toHaveTextContent(
+      'You do not have permission to list pods'
+    );
     expect(screen.queryByText('No Rook-Ceph pods found.')).not.toBeInTheDocument();
   });
 });

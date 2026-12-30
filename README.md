@@ -4,7 +4,7 @@
 [![CI](https://github.com/farhoodlabs/headlamp-rook-plugin/actions/workflows/ci.yaml/badge.svg)](https://github.com/farhoodlabs/headlamp-rook-plugin/actions/workflows/ci.yaml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A [Headlamp](https://headlamp.dev/) plugin that shows the health, storage resources and CSI drivers of a [Rook-Ceph](https://rook.io/) deployment. It only reads; it never changes anything in the cluster.
+A [Headlamp](https://headlamp.dev/) plugin that shows the health, storage resources and CSI drivers of a [Rook-Ceph](https://rook.io/) deployment. The plugin has read-only access.
 
 ## What it adds
 
@@ -31,7 +31,15 @@ Additions to Headlamp's own pages:
 - Headlamp 0.26 or later
 - Rook 1.12 or later, in any namespace
 
-Clusters are found by their `CephCluster` resource. External clusters are supported.
+Clusters are found by their `CephCluster` resource. External clusters are supported. When multiple Kubernetes clusters are selected, choose the one to inspect at the top of the page. The plugin scopes links and details to that cluster.
+
+### Reading health and storage
+
+The Overview distinguishes the last reported Ceph health and capacity from pod readiness. It updates the age locally every 15 seconds and flags a report older than the greater of five minutes or three configured status intervals. A stale report alone does not establish an outage. Hover over the age for the timestamp.
+
+The Pods page checks the Ceph namespaces and operator prefixes found in storage classes. Before there is a class it also checks `rook-ceph`. A custom operator namespace can be unknown until discovery succeeds. Operator and CSI services may be shared across namespaces. Denied lists are marked and affected totals are unavailable.
+
+Headlamp manages API watches. Some versions only log a broken watch to the browser console. If updates appear to stop, use **Reload Rook data** to reload the page and start fresh watches. This resets table filters and the in-page cluster selection.
 
 ## Installing
 
@@ -74,14 +82,14 @@ rules:
     verbs: ["get", "list", "watch"]
 ```
 
-Anything the user may not read is reported on the page, and the rest still works.
+For namespace-restricted viewers, configure Headlamp's allowed namespaces to match their RoleBindings. StorageClasses and PersistentVolumes are cluster-scoped. Claim totals cover visible namespaces. Individual list pages request only their own data.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
 | No **Rook** entry in the sidebar | The plugin is not installed, or the page needs a hard refresh |
-| "Rook-Ceph Not Detected" | There is no `CephCluster` in the cluster: `kubectl get cephclusters -A` |
+| "No visible CephCluster" | Check the selected cluster, allowed namespaces and whether a CephCluster exists. An operator can run before a cluster is created |
 | "Some data could not be loaded" | The named resource could not be read. Check the permissions above |
 | No Rook values in the StorageClass columns | The provisioner is not Rook's. It should end in `.rbd.csi.ceph.com`, `.cephfs.csi.ceph.com`, `.nfs.csi.ceph.com` or `.ceph.rook.io/bucket` |
 

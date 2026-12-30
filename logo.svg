@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Rook storage">
+  <rect width="128" height="128" rx="28" fill="#102b46"/>
+  <path d="M27 22h16v14h13V22h16v14h13V22h16v24L87 59H41L27 46Z" fill="#f7fcff"/>
+  <g fill="#39d5bd">
+    <rect x="37" y="65" width="54" height="16" rx="5"/>
+    <rect x="31" y="87" width="66" height="17" rx="5"/>
+  </g>
+  <g fill="#102b46"><circle cx="80" cy="73" r="3"/><circle cx="86" cy="95.5" r="3"/></g>
+</svg>
