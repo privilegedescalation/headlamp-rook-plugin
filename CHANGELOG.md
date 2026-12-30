@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Added
 
 - **Health checks** — the Overview lists the Ceph health checks behind a warning or error, and when health was last checked
@@ -174,7 +176,8 @@ Release workflow fixes only.
 - TypeScript strict mode with zero `any` types
 - ESLint + Prettier code quality tooling
 
-[Unreleased]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/farhoodlabs/headlamp-rook-plugin/compare/v0.2.8...v1.0.0
