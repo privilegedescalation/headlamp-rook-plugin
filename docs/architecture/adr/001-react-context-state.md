@@ -1,6 +1,6 @@
 # ADR 001: React Context for Centralized Rook-Ceph State
 
-**Status**: Accepted
+**Status**: Accepted. The fetching strategy is superseded by [ADR 005](005-headlamp-list-hooks.md).
 
 **Date**: 2026-03-05
 
@@ -63,3 +63,4 @@ Mitigated by infrequent update cadence — data changes only on cluster state ch
 ## Changelog
 
 - 2026-03-05: Initial decision accepted
+- 2026-12-30: Fetching strategy superseded by ADR 005

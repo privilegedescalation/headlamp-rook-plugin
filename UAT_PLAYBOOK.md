@@ -1,6 +1,6 @@
 # UAT Playbook — headlamp-rook-plugin
 
-This document defines the browser-based validation steps for the Rook-Ceph Headlamp plugin. Run through these steps before merging any `uat → main` PR.
+This document defines the browser-based validation steps for the Rook-Ceph Headlamp plugin. Run through these steps before a release, once in Headlamp's dark theme and once in the light one.
 
 ## Prerequisites
 
@@ -59,70 +59,52 @@ The cluster health badge that previously appeared in the Headlamp top navigation
 - Filesystems
 - Object Stores
 
+The browser tab shows a readable title on each page, such as "Rook Block Pools".
+
 ## 3. Overview Page
 
-**Steps:**
-1. Click **Overview** in the sidebar.
-2. Confirm the ClusterStatusCard renders without errors.
+1. Click **Overview**.
+2. Compare the health with `kubectl get cephclusters -A`.
 
-**Expected:** Cluster status (health, FSID, version) displays correctly.
+**Expected:**
+- Health, phase, Ceph version and "Health Last Checked" are shown. With `HEALTH_WARN` or `HEALTH_ERR`, "Health Checks" lists each check with its message.
+- The filled part of the capacity bar matches the "Used" percentage.
+- "Daemon Health" lists every daemon the cluster runs. Daemons that should be there but are not say "None found", or "Not running" for the operator.
+- Claims that are not bound appear under "Attention: Claims Not Bound".
 
-## 4. Block Pools Page
+## 4. List Pages
 
-**Steps:**
-1. Click **Block Pools**.
-2. Verify the list of CephBlockPool objects loads.
+For each of **Block Pools**, **Filesystems**, **Object Stores**, **Storage Classes** and **Volumes**:
 
-**Expected:** Table renders; no console errors.
+1. Check that the number in the heading matches `kubectl`.
+2. Sort by a column, and search for a name.
+3. Click a name. The details open in a dialog that is readable in the current theme.
+4. Press Escape. The dialog closes, and focus is back on the name.
+5. Open the details again and follow a link in them. Headlamp's own page for that object opens.
 
-## 5. Storage Classes Page
+**Expected:**
+- Pools show their redundancy, "3× replicated" or "EC 4+2". Replicated pools show no erasure coding values.
+- Storage Classes include object bucket classes.
+- Volumes without a pool name their filesystem instead.
 
-**Steps:**
-1. Click **Storage Classes**.
-2. Verify only Rook-managed storage classes appear (RBD and CephFS provisioners).
+## 5. Pods Page
 
-**Expected:** Rows show storage class name, provisioner, reclaim policy.
-
-## 6. Volumes Page
-
-**Steps:**
-1. Click **Volumes**.
-2. Verify PVs bound to Rook provisioners appear.
-
-**Expected:** Table lists volumes; status column reflects PV phase.
-
-## 7. Pods Page
-
-**Steps:**
 1. Click **Pods**.
-2. Verify daemon pods (operator, mon, osd, mgr, mds, rgw) appear.
 
-**Expected:** Pod list with status; no non-Rook pods shown.
+**Expected:** pods are grouped by daemon, including MDS, RGW and the CSI node plugins. OSDs are in numeric order. Pod and node names are links. No pods other than Rook's are shown.
 
-## 8. Filesystems Page
+## 6. Additions to Headlamp's Pages
 
-**Steps:**
-1. Click **Filesystems**.
-2. Verify CephFilesystem objects load.
+1. **Storage → Storage Classes** and **Storage → Persistent Volumes** have the "Protocol" and "Pool" columns, with "—" for rows of other drivers.
+2. Details of a bound Rook claim and of its volume show the driver, pool and volume handle.
+3. Details of a claim that uses another provisioner show no Rook section.
+4. Details of a Rook pod name its daemon.
 
-**Expected:** Table renders correctly.
+## 7. Missing Permissions
 
-## 9. Object Stores Page
+1. Sign in as a user who may not list `cephclusters`.
 
-**Steps:**
-1. Click **Object Stores**.
-2. Verify CephObjectStore objects load.
-
-**Expected:** Table renders correctly.
-
-## 10. PVC / PV / Pod Detail Injections
-
-**Steps:**
-1. Navigate to any PVC detail view in Headlamp.
-2. Scroll to the Rook-Ceph section at the bottom.
-3. Repeat for a PV detail view and a Rook pod detail view.
-
-**Expected:** Injected sections render pool/provisioner/block info without errors.
+**Expected:** the Overview says which resource could not be read. It does not say that Rook is not installed.
 
 ## Pass / Fail Criteria
 
