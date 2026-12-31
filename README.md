@@ -97,6 +97,10 @@ For namespace-restricted viewers, configure Headlamp's allowed namespaces to mat
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and how releases are made, and [docs/architecture/adr](docs/architecture/adr/README.md) for the design decisions.
 
+## Support the project
+
+[Farhood Labs sponsorship and ways to help](https://github.com/farhoodlabs/.github/blob/main/SPONSORSHIP.md)
+
 ## License
 
 [Apache-2.0](LICENSE)
